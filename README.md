@@ -45,6 +45,7 @@ TypeScript definitions and documentation for Svelte components, uses it.
 | [`parseSections`](#parsesectionssource-options--astroot) | A component's AST without the markup: its `<script>`s, `<style>` and `<svelte:options>` | `svelte-ast` |
 | [`parseModule`](#parsemodulesource-options--program) | A `.js` or `.ts` module's AST, the same as a component's `<script>` | `svelte-ast` |
 | [`parseImportsExports`](#parseimportsexportssource-options--moduledeclaration) | A module's `import` and `export` statements, without parsing the rest | `svelte-ast` |
+| [`parseExports`](#parseexportssource-options--moduleexports) | A module's exports, each a value or only a type, as TypeScript's checker lists them, without reading other files | `svelte-ast` |
 | [`lexImportsExports`](#leximportsexportssource-options--lexedstatement) | Their offsets, sources and names, without loading a parser | `svelte-ast/lexer` |
 | [`lexDynamicImports`](#lexdynamicimportssource--lexeddynamicimport) | A module's `import(…)`, `require(…)` and `import.meta.glob(…)`, with their offsets and sources, without loading a parser | `svelte-ast/lexer` |
 | [`lexComponent`](#lexcomponentsource--lexedcomponent) | A component's `<script>`s, `<style>` and `<svelte:options>`, with their attributes and offsets, without loading a parser | `svelte-ast/lexer` |
@@ -211,8 +212,25 @@ Parses a JavaScript or TypeScript module,
 such as a `.ts` file a component imports,
 into the same AST a component's `<script>` gets,
 with comments attached as `leadingComments`/`trailingComments`.
-Options: `typescript` and `loc`, default `false`, and `comments`,
-default `true`.
+The `Program`'s `comments` lists every comment once, in source order,
+with the shape a component's `root.comments` has:
+`{ type: "Line" | "Block", value, start, end }`, and `loc`
+with `loc: true`.
+
+| Option | Default | Description |
+|:---|:---|:---|
+| `typescript` | `false` | Parse TypeScript. |
+| `dts` | `false` | Parse a declaration file, a `.d.ts`: the top level is ambient, as inside `declare module "a" { … }`, so `export const a: number;` needs no initializer and a function or method no body. Offsets are into the source as given. Implies `typescript`. |
+| `loc` | `false` | Add `loc` (line and column) to every node and comment. |
+| `comments` | `true` | Collect and attach comments. With `false`, `comments` is empty and no node has `leadingComments` or `trailingComments`. |
+
+```ts
+import { parseModule } from "svelte-ast";
+
+const program = parseModule("/** The size. */\nexport const size: number;\n", { dts: true });
+program.body[0]; // ExportNamedDeclaration, start 17, end 43
+program.comments; // [{ type: "Block", value: "* The size. ", start: 0, end: 16 }]
+```
 
 ### `parseImportsExports(source, options?) => ModuleDeclaration[]`
 
@@ -252,6 +270,86 @@ function dependencies(source: string, typescript = false): string[] {
   );
 }
 ```
+
+### `parseExports(source, options?) => ModuleExports`
+
+A module's export table, read from its source alone:
+the names its own declarations export, each a value or only a type,
+the names it exports from other modules, and its `export *` sources,
+for a check that a hand-written `.d.ts` declares what the `.js` beside
+it exports.
+Resolving a specifier and reading that module is left to you,
+since each tool resolves differently.
+A syntax error throws a `ParseError`.
+
+| Option | Default | Description |
+|:---|:---|:---|
+| `typescript` | `false` | Parse TypeScript. |
+| `dts` | `false` | Read a `.d.ts`, parsed as `parseModule`'s `dts` parses it, with TypeScript's rules for what it exports. Implies `typescript`. |
+
+```ts
+import { parseExports } from "svelte-ast";
+
+const { locals } = parseExports(
+  'import type { Size } from "./size";\n' +
+    "interface Props { size: Size }\n" +
+    "export const button: (props: Props) => void;\n",
+  { dts: true },
+);
+locals; // [{ name: "Props", kind: "type" }, { name: "button", kind: "value" }]
+
+const { reExports, stars } = parseExports(
+  'export { type Theme, themes } from "./theme.js";\nexport * from "./tokens.js";\n',
+  { typescript: true },
+);
+reExports;
+// [{ name: "Theme", source: "./theme.js", imported: "Theme", typeOnly: true },
+//  { name: "themes", source: "./theme.js", imported: "themes", typeOnly: false }]
+stars; // [{ source: "./tokens.js", typeOnly: false }]
+```
+
+`locals` and `reExports` are in source order,
+and a name is in only one of them, once.
+A re-export is `export { a } from "b"`, `export * as a from "b"`,
+or an imported binding exported again,
+as in `import { a } from "b"; export { a }`;
+`imported` is `"default"` for a default import
+and `"*"` for a namespace.
+Its kind is the one `source` gives it, unless `typeOnly`.
+`export *` is in `stars`, as `{ source, typeOnly }`.
+
+It follows TypeScript's checker: on carbon-components-svelte's 233
+`.d.ts` files and the `.js` beside each,
+the two agree on all 1,830 names and their kinds.
+
+- **Values** are variables, functions, classes and enums,
+  `declare` and `const enum` included,
+  and a namespace that holds anything but interfaces, type aliases,
+  imports, and namespaces and `export { … }` lists of those.
+- **Types** are interfaces, type aliases,
+  the namespaces that hold only those,
+  and anything exported with `export type`, `import type`,
+  or `type` before its name.
+  Merged declarations are one name, a value if any of them is.
+- **In a `.d.ts`**, every top-level declaration is exported,
+  with or without `export`, unless the file has an `export { … }`,
+  an `export *`, an `export =`, or an `export default` of an expression.
+  Imports aren't exported, and neither are `declare module "a"`
+  and `declare global`.
+- **A file without an import or an export** is a script,
+  and exports nothing, as with TypeScript's default `moduleDetection`.
+- **In JavaScript**, a `@typedef` or `@callback` in a `/** … */` comment
+  before a top-level statement, or at the end of the file, is a type.
+  A comment on the line where the statement before it ends belongs to
+  that statement, and one inside a statement declares nothing.
+- **`export default`** is the name `"default"`,
+  and **`export = a`** is `"export="`, TypeScript's name for it:
+  a local declaration's kind, a re-export if `a` is imported,
+  and a value for any other expression.
+  TypeScript lists the members of `a` as the module's exports instead;
+  `parseExports` doesn't read them.
+
+CommonJS's `module.exports` isn't read.
 
 ### `lexImportsExports(source, options?) => LexedStatement[]`
 

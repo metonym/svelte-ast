@@ -285,6 +285,7 @@ interface ParseContext {
   loc: boolean;
   comments: boolean;
   lfOnly?: boolean;
+  ambient?: boolean;
   root: { comments: Comment[] };
 }
 
@@ -353,6 +354,7 @@ export function parseProgram(
         if (start > 0 && options.locations) {
           options.startLocation = locate(start);
         }
+        if (context.ambient) options.ambient = true;
         const program = new ParserClass(options, source, start).parse();
         program.start = 0;
         return program;

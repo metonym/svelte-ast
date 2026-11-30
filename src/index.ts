@@ -23,11 +23,20 @@ export {
   lexStrings,
 } from "./lexer";
 export type {
+  ExportKind,
+  LocalExport,
+  ModuleExports,
+  ReExport,
+  StarExport,
+} from "./module-exports";
+export type {
+  ParseExportsOptions,
   ParseImportsExportsOptions,
   ParseModuleOptions,
   ParseOptions,
 } from "./options";
 export { parse } from "./parse";
+export { parseExports } from "./parse-exports";
 export { parseImportsExports } from "./parse-imports-exports";
 export { ParseError, parseModule } from "./parse-module";
 export { parseSections } from "./parse-sections";

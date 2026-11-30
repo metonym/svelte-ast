@@ -115,6 +115,7 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
 
     constructor(options: ParserOptions, input: string, startPos?: number) {
       super(options, input, startPos);
+      if (options.ambient) this.tsAmbient = true;
       const onComment = this.options.onComment;
       if (typeof onComment === "function") {
         this.options.onComment = (

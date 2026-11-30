@@ -128,6 +128,7 @@ export interface WordTester {
 
 export interface ParserOptions extends Options {
   startLocation?: { line: number; column: number };
+  ambient?: boolean;
 }
 
 export interface ParserInternals {

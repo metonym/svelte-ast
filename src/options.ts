@@ -39,13 +39,34 @@ export interface ParseOptions {
 export interface ParseModuleOptions {
   /** Parse TypeScript. Default `false`. */
   typescript?: boolean;
+  /**
+   * Parse TypeScript as a declaration file, a `.d.ts`: the top level is
+   * ambient, as inside `declare module "a" { … }`, so `export const a:
+   * number;` needs no initializer and a function or method no body.
+   * Implies `typescript`. Default `false`.
+   */
+  dts?: boolean;
   /** Add `loc` (line/column) to every node. Default `false`. */
   loc?: boolean;
   /**
-   * Attach comments as `leadingComments`/`trailingComments`. With
-   * `false`, no node has either field. Default `true`.
+   * Collect comments into the `Program`'s `comments` and attach them as
+   * `leadingComments`/`trailingComments`. With `false`, `comments` is
+   * empty and no node has either field. Default `true`.
    */
   comments?: boolean;
+}
+
+/** Options for {@link parseExports}. */
+export interface ParseExportsOptions {
+  /** Parse TypeScript. Default `false`. */
+  typescript?: boolean;
+  /**
+   * Read the module as a declaration file, a `.d.ts`, as
+   * {@link ParseModuleOptions.dts} parses it, with TypeScript's rules for
+   * which of its declarations it exports. Implies `typescript`.
+   * Default `false`.
+   */
+  dts?: boolean;
 }
 
 /** Options for {@link parseImportsExports}. */
