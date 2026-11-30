@@ -1,3 +1,10 @@
+export type {
+  AmbiguousExport,
+  FollowedExport,
+  FollowExportsResult,
+  MissingExportSource,
+} from "./follow-exports";
+export { followExports } from "./follow-exports";
 export { isValidType } from "./is-valid-type";
 export type {
   LexedAttribute,
@@ -30,6 +37,7 @@ export type {
   StarExport,
 } from "./module-exports";
 export type {
+  FollowExportsOptions,
   ParseExportsOptions,
   ParseImportsExportsOptions,
   ParseModuleOptions,

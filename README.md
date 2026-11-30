@@ -46,6 +46,7 @@ TypeScript definitions and documentation for Svelte components, uses it.
 | [`parseModule`](#parsemodulesource-options--program) | A `.js` or `.ts` module's AST, the same as a component's `<script>` | `svelte-ast` |
 | [`parseImportsExports`](#parseimportsexportssource-options--moduledeclaration) | A module's `import` and `export` statements, without parsing the rest | `svelte-ast` |
 | [`parseExports`](#parseexportssource-options--moduleexports) | A module's exports, each a value or only a type, as TypeScript's checker lists them, without reading other files | `svelte-ast` |
+| [`followExports`](#followexportsfile-options--followexportsresult) | A module's full export table, its re-exports followed across files with your `read` and `resolve` | `svelte-ast` |
 | [`lexImportsExports`](#leximportsexportssource-options--lexedstatement) | Their offsets, sources and names, without loading a parser | `svelte-ast/lexer` |
 | [`lexDynamicImports`](#lexdynamicimportssource--lexeddynamicimport) | A module's `import(…)`, `require(…)` and `import.meta.glob(…)`, with their offsets and sources, without loading a parser | `svelte-ast/lexer` |
 | [`lexComponent`](#lexcomponentsource--lexedcomponent) | A component's `<script>`s, `<style>` and `<svelte:options>`, with their attributes and offsets, without loading a parser | `svelte-ast/lexer` |
@@ -212,7 +213,9 @@ Parses a JavaScript or TypeScript module,
 such as a `.ts` file a component imports,
 into the same AST a component's `<script>` gets,
 with comments attached as `leadingComments`/`trailingComments`.
-The `Program`'s `comments` lists every comment once, in source order,
+The `Program`'s `comments` is always an array,
+empty with `comments: false`.
+It lists every comment once, in source order,
 with the shape a component's `root.comments` has:
 `{ type: "Line" | "Block", value, start, end }`, and `loc`
 with `loc: true`.
@@ -278,8 +281,9 @@ the names its own declarations export, each a value or only a type,
 the names it exports from other modules, and its `export *` sources,
 for a check that a hand-written `.d.ts` declares what the `.js` beside
 it exports.
-Resolving a specifier and reading that module is left to you,
-since each tool resolves differently.
+It doesn't resolve a specifier or read that module;
+[`followExports`](#followexportsfile-options--followexportsresult) does,
+with your own `read` and `resolve`.
 A syntax error throws a `ParseError`.
 
 | Option | Default | Description |
@@ -350,6 +354,79 @@ the two agree on all 1,830 names and their kinds.
   `parseExports` doesn't read them.
 
 CommonJS's `module.exports` isn't read.
+
+### `followExports(file, options) => FollowExportsResult`
+
+A module's full export table, its re-exports followed across files:
+`parseExports` on each module it reaches,
+read and resolved with the functions you pass,
+so a tool keeps its own lookup, such as a `.d.ts` in place of the `.js`
+beside it, or a package's `exports` map.
+
+| Option | Default | Description |
+|:---|:---|:---|
+| `read` | required | `(file) => string \| undefined`: a file's source, or `undefined` when it can't be read. |
+| `resolve` | required | `(specifier, fromFile) => string \| undefined`: the file a specifier names, or `undefined` for one not to follow. |
+| `typescript` | by extension | Parse every file as TypeScript, or none. By default, `.ts`, `.tsx`, `.mts` and `.cts` files are TypeScript. |
+| `dts` | by extension | Read every file as a declaration file, or none. By default, `.d.ts`, `.d.mts` and `.d.cts` files are. |
+| `cache` | a new `Map` | Each file's `parseExports` result, filled as files are read. Pass one `Map` to calls with the same `read`, `typescript` and `dts` to parse each file once. |
+
+```ts
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { followExports } from "svelte-ast";
+
+// src/index.js:  export * from "./button.js"; export * as icons from "icons";
+// src/button.js: export const Button = {}; export default Button;
+const { exports, missing } = followExports("src/index.js", {
+  read: (file) => (existsSync(file) ? readFileSync(file, "utf8") : undefined),
+  resolve: (specifier, fromFile) =>
+    specifier.startsWith(".") ? join(dirname(fromFile), specifier) : undefined,
+});
+exports;
+// [{ name: "icons", kind: "value", file: undefined },
+//  { name: "Button", kind: "value", file: "src/button.js" }]
+missing; // [{ file: "src/index.js", source: "icons" }]
+```
+
+The result has `exports`, `ambiguous` and `missing`.
+Each entry in `exports` has its `name`, its `kind`,
+and the `file` that declares it.
+The module's own names come first, in `parseExports`' order,
+then those from each `export *`, in the order of the statements.
+It follows how JavaScript links modules, and TypeScript's checker:
+
+- **A module's own names win** over the same name from its `export *`.
+- **`export *` never re-exports `default`**, or `export =`.
+- **A name two `export *` give from different declarations** is
+  ambiguous: it's left out of `exports`,
+  since JavaScript leaves it out of the module's namespace
+  and an import of it fails to link.
+  It's in `ambiguous` instead, as `{ name, files }`,
+  with the files that declare it in the order met,
+  so you can report what TypeScript reports as error 2308;
+  TypeScript keeps the first.
+  One declaration reached twice isn't ambiguous,
+  and a module's own name settles it.
+- **`export * as ns from "a"`** is one value, `ns`,
+  and its `file` is the one `"a"` resolves to, which isn't read.
+- **A type-only re-export or `export type *`** on the way to a name
+  makes it a type; a name also reached without one is a value.
+- **A source `resolve` or `read` can't give** is in `missing`,
+  as `{ file, source }`.
+  A name re-exported from it is a value with `file: undefined`,
+  as TypeScript's checker gives it, and an `export *` from it
+  adds nothing.
+  A name re-exported from a module that doesn't export it,
+  or from a cycle of re-exports, is a value with `file: undefined` too.
+- **A cycle ends**: a module met again in its own walk adds nothing.
+
+On carbon-components-svelte's 233 `.d.ts` files
+and the `.js` beside each, with each `.d.ts` resolved in place of its
+`.js`, it lists the same 1,830 names and kinds as TypeScript's checker.
+A syntax error throws an `Error` that names the file,
+with the `ParseError` as its `cause`;
+so does a `file` that `read` can't read, without one.
 
 ### `lexImportsExports(source, options?) => LexedStatement[]`
 

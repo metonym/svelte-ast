@@ -1,3 +1,5 @@
+import type { ModuleExports } from "./module-exports";
+
 /**
  * Options for {@link parse}. The defaults give svelte's own output, minus
  * `loc` and `name_loc`.
@@ -67,6 +69,34 @@ export interface ParseExportsOptions {
    * Default `false`.
    */
   dts?: boolean;
+}
+
+/** Options for {@link followExports}. */
+export interface FollowExportsOptions {
+  /** Returns a file's source, or `undefined` when it can't be read. */
+  read: (file: string) => string | undefined;
+  /**
+   * Returns the file a module specifier names, from the file that
+   * imports it, or `undefined` when it names nothing to follow.
+   */
+  resolve: (specifier: string, fromFile: string) => string | undefined;
+  /**
+   * Parse every file as TypeScript, or none. By default, a file ending in
+   * `.ts`, `.tsx`, `.mts` or `.cts` is TypeScript.
+   */
+  typescript?: boolean;
+  /**
+   * Read every file as a declaration file, or none. By default, a file
+   * ending in `.d.ts`, `.d.mts` or `.d.cts` is one.
+   */
+  dts?: boolean;
+  /**
+   * Each file's {@link parseExports} result, or `undefined` when `read`
+   * couldn't read it, filled as files are read. Pass one `Map` to calls
+   * with the same `read`, `typescript` and `dts` to read and parse each
+   * file once.
+   */
+  cache?: Map<string, ModuleExports | undefined>;
 }
 
 /** Options for {@link parseImportsExports}. */

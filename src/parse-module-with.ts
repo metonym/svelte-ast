@@ -3,13 +3,13 @@ import type { ParserConstructor } from "./acorn-internals";
 import type { Comment } from "./comments";
 import { setSource } from "./locator";
 import type { ParseModuleOptions } from "./options";
-import type { Program } from "./types/estree";
+import type { Comment as EstreeComment, Program } from "./types/estree";
 
 export function parseModuleWith(
   source: string,
   options: ParseModuleOptions,
   typescript: ParserConstructor | undefined,
-): Program {
+): Program & { comments: EstreeComment[] } {
   setSource(source);
   const dts = options.dts ?? false;
   const root: { comments: Comment[] } = { comments: [] };
@@ -26,6 +26,5 @@ export function parseModuleWith(
   );
   // The array onComment filled during the parse: listing every comment
   // costs no second pass over the attached ones.
-  program.comments = root.comments;
-  return program;
+  return Object.assign(program, { comments: root.comments });
 }

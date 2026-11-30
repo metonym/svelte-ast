@@ -42,6 +42,6 @@ export function parseExports(
   );
   const types = typescript
     ? []
-    : jsdocTypes(source, program.body, program.comments ?? []);
+    : jsdocTypes(source, program.body, program.comments);
   return exportsOf(program.body, dts, types);
 }

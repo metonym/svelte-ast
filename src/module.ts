@@ -6,7 +6,7 @@ import type {
 } from "./options";
 import { parseModuleWith } from "./parse-module-with";
 import { typeScriptParser } from "./support";
-import type { ModuleDeclaration, Program } from "./types/estree";
+import type { Comment, ModuleDeclaration, Program } from "./types/estree";
 
 export type {
   ParseImportsExportsOptions,
@@ -33,7 +33,10 @@ export interface ModuleParser {
    * `parseModule` from `svelte-ast`, with only what the parser was
    * created with.
    */
-  parseModule(source: string, options?: ParseModuleOptions): Program;
+  parseModule(
+    source: string,
+    options?: ParseModuleOptions,
+  ): Program & { comments: Comment[] };
   /**
    * `parseImportsExports` from `svelte-ast`, with only what the parser was
    * created with.

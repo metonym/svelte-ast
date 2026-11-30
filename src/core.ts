@@ -11,7 +11,7 @@ import type {
 import { parseModuleWith } from "./parse-module-with";
 import { parseComponentSections } from "./sections";
 import { entityNamesOf, type Support, typeScriptParser } from "./support";
-import type { ModuleDeclaration, Program } from "./types/estree";
+import type { Comment, ModuleDeclaration, Program } from "./types/estree";
 import type { AST } from "./types/svelte-ast";
 
 export type {
@@ -51,7 +51,10 @@ export interface Parser {
    * `parseModule` from `svelte-ast`, with only what the parser was
    * created with.
    */
-  parseModule(source: string, options?: ParseModuleOptions): Program;
+  parseModule(
+    source: string,
+    options?: ParseModuleOptions,
+  ): Program & { comments: Comment[] };
   /**
    * `parseImportsExports` from `svelte-ast`, with only what the parser was
    * created with.
