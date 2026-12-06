@@ -311,7 +311,6 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
         if (error instanceof SyntaxError) error.tsFatal = true;
         throw error;
       }
-      throw new Error("unreachable");
     }
 
     tsTry<T>(fn: () => T | undefined, lookahead = false): T | undefined {
