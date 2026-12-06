@@ -1,7 +1,7 @@
 import { extractIdentifiers } from "./extract-identifiers";
 import { isReference } from "./is-reference";
 import { slotOf } from "./markup-walk";
-import { dict, fieldsOf, isNode } from "./nodes";
+import { dict, fieldsOf, isNode, SvelteAstError } from "./nodes";
 import { RUNE_NAMES, RUNES } from "./rune-names";
 import type {
   ArrowFunctionExpression,
@@ -1140,7 +1140,11 @@ class Analysis implements Scopes {
       return;
     }
     const keys = keysByType[node.type];
-    if (keys === undefined) throw new Error(`unknown node type: ${node.type}`);
+    if (keys === undefined)
+      throw new SvelteAstError(
+        "SA_UNKNOWN_NODE",
+        `unknown node type: ${node.type}`,
+      );
     const fields = fieldsOf(node);
     for (let k = 0; k < keys.length; k++) {
       const key = keys[k];
@@ -1163,7 +1167,11 @@ class Analysis implements Scopes {
    */
   private visitTypedFields(node: AST.SvelteNode, scope: ScopeNode): void {
     const keys = typedKeysByType[node.type];
-    if (keys === undefined) throw new Error(`unknown node type: ${node.type}`);
+    if (keys === undefined)
+      throw new SvelteAstError(
+        "SA_UNKNOWN_NODE",
+        `unknown node type: ${node.type}`,
+      );
     if (this.inType) {
       this.visitKeys(node, keys.all, scope);
       return;

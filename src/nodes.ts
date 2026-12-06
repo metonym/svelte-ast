@@ -1,3 +1,4 @@
+import type { ParseErrorCode } from "./errors";
 import type { BaseExpression, Expression, Node } from "./types/estree";
 
 declare module "./types/estree" {
@@ -50,6 +51,44 @@ export function assertType<T extends { type: string }, K extends T["type"]>(
   ...types: K[]
 ): asserts node is Extract<T, { type: K }> {
   if (!types.some((type) => type === node.type)) {
-    throw new Error(`expected ${types.join(" or ")}, got ${node.type}`);
+    throw new SvelteAstError(
+      "SA_INTERNAL",
+      `expected ${types.join(" or ")}, got ${node.type}`,
+    );
+  }
+}
+
+// The package's error class lives here, since nearly every entry loads
+// this module already: one of its own would add a module to each.
+
+/** Which failure outside the syntax it is; a code never changes meaning. */
+export type SvelteAstErrorCode =
+  /** TypeScript was parsed without the support from "svelte-ast/typescript". */
+  | "SA_TYPESCRIPT_MISSING"
+  /** `followExports` couldn't read the file it started from. */
+  | "SA_FOLLOW_UNREADABLE"
+  /** A file `followExports` followed has a syntax error. */
+  | "SA_FOLLOW_SYNTAX"
+  /** A `walk` visitor replaced the node `walk` was called with. */
+  | "SA_WALK_REPLACE_ROOT"
+  /** A node whose type the walker or the scope analysis doesn't know. */
+  | "SA_UNKNOWN_NODE"
+  /** A bug in svelte-ast. */
+  | "SA_INTERNAL";
+
+/**
+ * An error svelte-ast throws, with a stable `code`: an `SA_` code, or, for
+ * a `ParseError`, svelte's own.
+ */
+export class SvelteAstError extends Error {
+  readonly code: SvelteAstErrorCode | ParseErrorCode;
+  constructor(
+    code: SvelteAstErrorCode | ParseErrorCode,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "SvelteAstError";
+    this.code = code;
   }
 }

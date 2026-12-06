@@ -8,6 +8,8 @@ import { parseModuleWith } from "./parse-module-with";
 import { typeScriptParser } from "./support";
 import type { Comment, ModuleDeclaration, Program } from "./types/estree";
 
+export type { ParseErrorCode } from "./errors";
+export { SvelteAstError, type SvelteAstErrorCode } from "./nodes";
 export type {
   ParseImportsExportsOptions,
   ParseModuleOptions,

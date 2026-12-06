@@ -1,5 +1,6 @@
 import { extendParser } from "./acorn-internals";
 import { isCommonType } from "./common-type";
+import { SvelteAstError } from "./nodes";
 import { tsPlugin } from "./ts-plugin";
 
 const TypeParser = extendParser(tsPlugin);
@@ -50,7 +51,10 @@ export function parsesAsType(text: string, inline: boolean): boolean {
     // Read off the parser, since acorn's published type doesn't have it.
     const parseWholeType: unknown = Reflect.get(parser, "parseWholeType");
     if (typeof parseWholeType !== "function")
-      throw new TypeError("the TypeScript plugin has no parseWholeType");
+      throw new SvelteAstError(
+        "SA_INTERNAL",
+        "the TypeScript plugin has no parseWholeType",
+      );
     Reflect.apply(parseWholeType, parser, []);
     return !lineCommentAtEnd;
   } catch (error) {

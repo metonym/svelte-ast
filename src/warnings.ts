@@ -4,6 +4,7 @@ import { a11yChecks } from "./a11y-checks";
 import { componentWarnings } from "./component-warnings";
 import { unusedSelectors } from "./css-unused";
 import { jsWarnings } from "./js-warnings";
+import { SvelteAstError } from "./nodes";
 import { analyzeScopes, type Scopes } from "./scope";
 import { isScopesInternal, type ScopesInternal } from "./scope-warnings";
 import { templateWarnings } from "./template-warnings";
@@ -12,7 +13,10 @@ import type { AST } from "./types/svelte-ast";
 // invariant: analyzeScopes returns its analysis, which has them.
 function internal(scopes: Scopes): ScopesInternal {
   if (isScopesInternal(scopes)) return scopes;
-  throw new Error("svelte-ast: the scope analysis has no internals");
+  throw new SvelteAstError(
+    "SA_INTERNAL",
+    "svelte-ast: the scope analysis has no internals",
+  );
 }
 
 /**

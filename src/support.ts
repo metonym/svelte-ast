@@ -1,5 +1,6 @@
 import type { ParserConstructor } from "./acorn-internals";
 import type { EntityNames } from "./html-entities";
+import { SvelteAstError } from "./nodes";
 import type { EntitySupport, TypeScriptSupport } from "./options";
 
 interface TypeScriptInternals extends TypeScriptSupport {
@@ -48,7 +49,8 @@ export function entityNamesOf(
 }
 
 export function missingTypeScript(): never {
-  throw new Error(
+  throw new SvelteAstError(
+    "SA_TYPESCRIPT_MISSING",
     'svelte-ast: parsing TypeScript needs `typescript` from "svelte-ast/typescript": createParser({ typescript }) or createModuleParser({ typescript })',
   );
 }

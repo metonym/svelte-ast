@@ -4,6 +4,7 @@ import type {
   ModuleExports,
   ReExport,
 } from "./module-exports";
+import { SvelteAstError } from "./nodes";
 import type { FollowExportsOptions } from "./options";
 import { ParseError } from "./parse-error";
 import { parseExports } from "./parse-exports";
@@ -158,7 +159,10 @@ export function followExports(
   };
   const root = moduleOf(walk, file);
   if (!root) {
-    throw new Error(`svelte-ast: followExports: can't read ${file}`);
+    throw new SvelteAstError(
+      "SA_FOLLOW_UNREADABLE",
+      `svelte-ast: followExports: can't read ${file}`,
+    );
   }
   const names = new Set<string>();
   addExportedNames(walk, root, names, new Set(), false);
@@ -348,7 +352,8 @@ function readExports(
     const at = error.start
       ? `:${error.start.line}:${error.start.column + 1}`
       : "";
-    throw new Error(
+    throw new SvelteAstError(
+      "SA_FOLLOW_SYNTAX",
       `svelte-ast: followExports: ${file}${at}: ${error.reason}`,
       {
         cause: error,

@@ -1,4 +1,5 @@
 import type { MarkupHooks } from "./markup-walk";
+import { SvelteAstError } from "./nodes";
 // A port of svelte's check for unused CSS selectors: its CSS analysis
 // (phases/2-analyze/css/css-analyze.js), pruning (css-prune.js), warning
 // (css-warn.js) and their helpers (css/utils.js), with the element paths
@@ -1488,7 +1489,7 @@ function testAttribute(
     case "*=":
       return value.includes(want);
     default:
-      throw new Error("this shouldn't happen");
+      throw new SvelteAstError("SA_INTERNAL", "this shouldn't happen");
   }
 }
 

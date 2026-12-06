@@ -1,4 +1,6 @@
+import type { ParseErrorCode } from "./errors";
 import { lineText, locate, type Location } from "./locator";
+import { SvelteAstError } from "./nodes";
 
 export type NodeLike = number | { start?: number; end?: number } | null;
 
@@ -9,10 +11,10 @@ const REGEX_LEADING_TABS = /^\t+/;
  * and `frame` are what svelte/compiler's `CompileError` has for the
  * same input.
  */
-export class ParseError extends Error {
+export class ParseError extends SvelteAstError {
   override name = "ParseError";
   /** svelte's error code, e.g. `"expected_token"` or `"block_unclosed"`. */
-  code: string;
+  override code: ParseErrorCode;
   /**
    * The message without svelte's link to the error's docs, e.g.
    * `"Unexpected token"`. `message` is always `reason`, a line break, then
@@ -26,8 +28,8 @@ export class ParseError extends Error {
   /** A few lines of source around the error, with a `^` under it. */
   frame?: string;
 
-  constructor(node: NodeLike, code: string, reason: string) {
-    super(`${reason}\nhttps://svelte.dev/e/${code}`);
+  constructor(node: NodeLike, code: ParseErrorCode, reason: string) {
+    super(code, `${reason}\nhttps://svelte.dev/e/${code}`);
     this.code = code;
     this.reason = reason;
     const start = typeof node === "number" ? node : node?.start;

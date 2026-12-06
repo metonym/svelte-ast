@@ -14,6 +14,8 @@ import { entityNamesOf, type Support, typeScriptParser } from "./support";
 import type { Comment, ModuleDeclaration, Program } from "./types/estree";
 import type { AST } from "./types/svelte-ast";
 
+export type { ParseErrorCode } from "./errors";
+export { SvelteAstError, type SvelteAstErrorCode } from "./nodes";
 export type {
   EntitySupport,
   ParseImportsExportsOptions,

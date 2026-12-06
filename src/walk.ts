@@ -1,4 +1,4 @@
-import { dict, fieldsOf, isNode } from "./nodes";
+import { dict, fieldsOf, isNode, SvelteAstError } from "./nodes";
 import type { AST } from "./types/svelte-ast";
 
 export { extractIdentifiers } from "./extract-identifiers";
@@ -485,7 +485,10 @@ export function forEachChild(
 ): void {
   const fieldKeys = keysIn(keys, node);
   if (fieldKeys === undefined) {
-    throw new Error(`unknown node type: ${node.type}`);
+    throw new SvelteAstError(
+      "SA_UNKNOWN_NODE",
+      `unknown node type: ${node.type}`,
+    );
   }
   const fields = fieldsOf(node);
   for (let k = 0; k < fieldKeys.length; k++) {
@@ -544,7 +547,11 @@ function visit(
   keysFor: KeysOf,
 ): boolean {
   const keys = keysFor(node);
-  if (keys === undefined) throw new Error(`unknown node type: ${node.type}`);
+  if (keys === undefined)
+    throw new SvelteAstError(
+      "SA_UNKNOWN_NODE",
+      `unknown node type: ${node.type}`,
+    );
   const entered = visitor.enter?.(node, parent, key, index);
   if (entered === STOP) return true;
   if (entered !== SKIP) {
@@ -611,7 +618,10 @@ function replace(
   keysFor: KeysOf,
 ): boolean {
   if (parent === null || key === null) {
-    throw new Error("walk can't replace the node it was called with");
+    throw new SvelteAstError(
+      "SA_WALK_REPLACE_ROOT",
+      "walk can't replace the node it was called with",
+    );
   }
   const fields = fieldsOf(parent);
   const field = fields[key];

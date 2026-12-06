@@ -10,7 +10,7 @@ import { fuzzymatch } from "./a11y-fuzzymatch";
 import { extractIdentifiers } from "./extract-identifiers";
 import { isTypeScript } from "./markup";
 import { slotOf } from "./markup-walk";
-import { fieldsOf, isNode } from "./nodes";
+import { fieldsOf, isNode, SvelteAstError } from "./nodes";
 import {
   mayHaveScopeWarnings,
   needsMarkupWalk,
@@ -143,7 +143,8 @@ function fieldKeys(type: string): ReadonlySet<string> {
   if (keys === undefined) {
     const byType: VisitorKeys = valueVisitorKeys;
     const list = byType[type];
-    if (list === undefined) throw new Error(`unknown node type: ${type}`);
+    if (list === undefined)
+      throw new SvelteAstError("SA_UNKNOWN_NODE", `unknown node type: ${type}`);
     keys = new Set(list);
     keysByType.set(type, keys);
   }

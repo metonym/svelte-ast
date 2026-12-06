@@ -1,3 +1,4 @@
+export type { ParseErrorCode } from "./errors";
 export type {
   AmbiguousExport,
   FollowedExport,
@@ -36,6 +37,7 @@ export type {
   ReExport,
   StarExport,
 } from "./module-exports";
+export { SvelteAstError, type SvelteAstErrorCode } from "./nodes";
 export type {
   FollowExportsOptions,
   ParseExportsOptions,

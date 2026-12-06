@@ -1,6 +1,153 @@
 // Generated from svelte 5.59.1's errors.js. Do not edit.
 import { type NodeLike, ParseError } from "./parse-error";
 
+/**
+ * Which syntax error it is: svelte's own code, as svelte/compiler's
+ * `CompileError` has it, each with svelte's reason.
+ */
+export type ParseErrorCode =
+  /** Attributes need to be unique. */
+  | "attribute_duplicate"
+  /** Attribute shorthand cannot be empty. */
+  | "attribute_empty_shorthand"
+  /** <name> cannot appear more than once within a block. */
+  | "block_duplicate_clause"
+  /**
+   * {:...} block is invalid at this position (did you forget to close
+   * the preceding element or block?).
+   */
+  | "block_invalid_continuation_placement"
+  /** 'elseif' should be 'else if'. */
+  | "block_invalid_elseif"
+  /** {#<name> ...} block cannot be <location>. */
+  | "block_invalid_placement"
+  /** Block was left open. */
+  | "block_unclosed"
+  /** Unexpected block closing tag. */
+  | "block_unexpected_close"
+  /** {@const ...} must consist of a single variable declaration. */
+  | "const_tag_invalid_expression"
+  /** Declaration cannot be empty. */
+  | "css_empty_declaration"
+  /** Expected a valid CSS identifier. */
+  | "css_expected_identifier"
+  /** Invalid selector. */
+  | "css_selector_invalid"
+  /**
+   * {@debug ...} arguments must be identifiers, not
+   * arbitrary expressions.
+   */
+  | "debug_tag_invalid_arguments"
+  /** Declaration tags must be `let` or `const` declarations. */
+  | "declaration_tag_invalid_type"
+  /**
+   * Directive value must be a JavaScript expression enclosed in
+   * curly braces.
+   */
+  | "directive_invalid_value"
+  /** `<type>` name cannot be empty. */
+  | "directive_missing_name"
+  /** `</name>` attempted to close an element that was not open. */
+  | "element_invalid_closing_tag"
+  /**
+   * `</name>` attempted to close element that was already
+   * automatically closed by `<reason>` (cannot nest `<reason>`
+   * inside `<name>`).
+   */
+  | "element_invalid_closing_tag_autoclosed"
+  /** `<name>` was left open. */
+  | "element_unclosed"
+  /** Expected attribute value. */
+  | "expected_attribute_value"
+  /** Expected 'if', 'each', 'await', 'key' or 'snippet'. */
+  | "expected_block_type"
+  /** Expected an identifier. */
+  | "expected_identifier"
+  /** Expected identifier or destructure pattern. */
+  | "expected_pattern"
+  /** Expected 'html', 'render', 'attach', 'const', or 'debug'. */
+  | "expected_tag"
+  /** Expected token <token>. */
+  | "expected_token"
+  /** Expected whitespace. */
+  | "expected_whitespace"
+  /** A JavaScript or TypeScript syntax error; the reason is the parser's. */
+  | "js_parse_error"
+  /** `{@render ...}` tags can only contain call expressions. */
+  | "render_tag_invalid_expression"
+  /**
+   * A component can have a single top-level `<script>` element and/or
+   * a single top-level `<script module>` element.
+   */
+  | "script_duplicate"
+  /**
+   * If the `<name>` attribute is supplied, it must be a
+   * boolean attribute.
+   */
+  | "script_invalid_attribute_value"
+  /** If the context attribute is supplied, its value must be "module". */
+  | "script_invalid_context"
+  /** The `<name>` attribute is reserved and cannot be used. */
+  | "script_reserved_attribute"
+  /** A component can have a single top-level `<style>` element. */
+  | "style_duplicate"
+  /** Invalid component definition — must be an `{expression}`. */
+  | "svelte_component_invalid_this"
+  /** `<svelte:component>` must have a 'this' attribute. */
+  | "svelte_component_missing_this"
+  /** `<svelte:element>` must have a 'this' attribute with a value. */
+  | "svelte_element_missing_this"
+  /** A component can only have one `<name>` element. */
+  | "svelte_meta_duplicate"
+  /** <name> cannot have children. */
+  | "svelte_meta_invalid_content"
+  /** `<name>` tags cannot be inside elements or blocks. */
+  | "svelte_meta_invalid_placement"
+  /** Valid `<svelte:...>` tag names are <list>. */
+  | "svelte_meta_invalid_tag"
+  /** "tag" option is deprecated — use "customElement" instead. */
+  | "svelte_options_deprecated_tag"
+  /** `<svelte:options>` can only receive static attributes. */
+  | "svelte_options_invalid_attribute"
+  /** Value must be <list>, if specified. */
+  | "svelte_options_invalid_attribute_value"
+  /**
+   * "customElement" must be a string literal defining a valid custom
+   * element name or an object of the form { tag?: string; shadow?:
+   * "open" | "none" | `ShadowRootInit`; props?: { [key: string]: {
+   * attribute?: string; reflect?: boolean; type: .. } } }.
+   */
+  | "svelte_options_invalid_customelement"
+  /**
+   * "props" must be a statically analyzable object literal of the form
+   * "{ [key: string]: { attribute?: string; reflect?: boolean; type?:
+   * "String" | "Boolean" | "Number" | "Array" | "Object" }".
+   */
+  | "svelte_options_invalid_customelement_props"
+  /** "shadow" must be either "open", "none" or `ShadowRootInit` object. */
+  | "svelte_options_invalid_customelement_shadow"
+  /** Tag name must be lowercase and hyphenated. */
+  | "svelte_options_invalid_tagname"
+  /** Tag name is reserved. */
+  | "svelte_options_reserved_tagname"
+  /** `<svelte:options>` unknown attribute '<name>'. */
+  | "svelte_options_unknown_attribute"
+  /**
+   * Expected a valid element or component name. Components must have a
+   * valid variable name or dot notation expression.
+   */
+  | "tag_invalid_name"
+  /** {@<name> ...} tag cannot be <location>. */
+  | "tag_invalid_placement"
+  /** Unexpected end of input. */
+  | "unexpected_eof"
+  /** '<word>' is a reserved word in JavaScript and cannot be used here. */
+  | "unexpected_reserved_word"
+  /** Unterminated string constant. */
+  | "unterminated_string_constant"
+  /** Void elements cannot have children or closing tags. */
+  | "void_element_invalid_content";
+
 export function attribute_duplicate(node: NodeLike): never {
   throw new ParseError(
     node,
