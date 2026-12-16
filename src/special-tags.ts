@@ -18,6 +18,9 @@ import type {
 } from "./types/estree";
 import type { AST } from "./types/svelte-ast";
 
+const REGEX_LINE_END = /[\n\r\u2028\u2029]/g;
+const REGEX_WHITESPACE = /\s/;
+
 function isCall(
   expression: Expression,
 ): expression is AST.RenderTag["expression"] {
@@ -26,6 +29,30 @@ function isCall(
     (expression.type === "ChainExpression" &&
       expression.expression.type === "CallExpression")
   );
+}
+
+// A `{@const}` declarator ends past the parentheses around its `init`,
+// which `init.end` (`from`) isn't, but not past the comments after them,
+// which `end` is.
+function declaratorEndOf(source: string, from: number, end: number): number {
+  // compat: svelte 5.59.2 walks back from `end` over whitespace and
+  // comments. Scanning forward finds the same position without the
+  // `comments` array, which is empty with `comments: false`.
+  let last = from;
+  let i = from;
+  while (i < end) {
+    if (source.startsWith("/*", i)) {
+      const close = source.indexOf("*/", i + 2);
+      i = close === -1 ? end : close + 2;
+    } else if (source.startsWith("//", i)) {
+      REGEX_LINE_END.lastIndex = i;
+      i = REGEX_LINE_END.exec(source) ? REGEX_LINE_END.lastIndex : end;
+    } else {
+      if (!REGEX_WHITESPACE.test(source.charAt(i))) last = i + 1;
+      i += 1;
+    }
+  }
+  return last;
 }
 
 export function readSpecialTag(
@@ -61,7 +88,7 @@ export function readSpecialTag(
 
     const expressionStart = state.index;
     const init = readExpression(state);
-    const declaratorEnd = state.index;
+    const declaratorEnd = declaratorEndOf(state.source, init.end, state.index);
     if (
       init.type === "SequenceExpression" &&
       !state.source.slice(expressionStart, init.start).includes("(")
