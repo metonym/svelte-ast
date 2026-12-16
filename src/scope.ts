@@ -414,6 +414,7 @@ for (const [type, all] of Object.entries(visitorKeys)) {
 }
 
 const NO_BINDINGS: ReadonlyMap<string, Binding> = new Map();
+const REGEX_DIRECTIVE_NAME_SEPARATOR = /\?\.|\./;
 
 /**
  * Finds every scope, binding and reference in a component, its scripts
@@ -689,7 +690,9 @@ class Analysis implements Scopes {
     parent: AST.SvelteNode,
     scope: ScopeNode,
   ): void {
-    const root = name.split(".")[0] ?? name;
+    // compat: svelte 5.59.2 splits a directive's name at `?.` as well as
+    // `.`, so `use:a?.b` refers to `a`.
+    const root = name.split(REGEX_DIRECTIVE_NAME_SEPARATOR, 1)[0] ?? name;
     const node: Identifier = {
       type: "Identifier",
       name: root,

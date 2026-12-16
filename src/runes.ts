@@ -27,6 +27,7 @@ const REGEX_CANDIDATE =
   /(?<![\w$])(?:\$(?:state|derived|props|bindable|effect|inspect|host)(?![\w$])|await(?![\w$]))|\\u/g;
 
 const BOOLEAN_EXPRESSION = /^\{\s*(true|false)\s*\}$/;
+const REGEX_DIRECTIVE_NAME_SEPARATOR = /\?\.|\./;
 
 type Initial = Node | null;
 
@@ -271,7 +272,9 @@ function collectReferences(
         node.type === "AnimateDirective" ||
         node.type === "UseDirective"
       ) {
-        name = node.name.split(".")[0];
+        // compat: svelte 5.59.2 splits a directive's name at `?.` as well
+        // as `.`.
+        name = node.name.split(REGEX_DIRECTIVE_NAME_SEPARATOR, 1)[0];
       } else if (node.type === "StyleDirective" && node.value === true) {
         name = node.name;
       }
