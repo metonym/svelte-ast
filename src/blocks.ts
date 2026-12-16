@@ -1,5 +1,4 @@
-import { parseExpressionAt } from "./acorn-bridge";
-import { matchBracket } from "./bracket";
+import { parseParametersAt, parseTypeParametersAt } from "./acorn-bridge";
 import { readPattern } from "./context";
 import {
   block_duplicate_clause,
@@ -12,7 +11,6 @@ import {
 } from "./errors";
 import { readExpression } from "./expression";
 import { mapChildren } from "./nodes";
-import { ParseError } from "./parse-error";
 import {
   REGEX_WHITESPACE_THEN_CLOSING_BRACE,
   type TemplateParserState,
@@ -140,23 +138,7 @@ function stripTrailingAssertion(root: Expression): {
 function openEach(state: TemplateParserState, start: number): void {
   state.requireWhitespace();
 
-  const source = state.source;
-  let expression: Expression | undefined;
-  while (!expression) {
-    try {
-      expression = readExpression(state);
-    } catch (error) {
-      const position = error instanceof ParseError ? error.position : undefined;
-      let end = (position?.[0] ?? start) - 2;
-      while (end > start && state.source.slice(end, end + 2) !== "as") end -= 1;
-      if (end <= start) {
-        state.source = source;
-        throw error;
-      }
-      state.source = source.slice(0, end);
-    }
-  }
-  state.source = source;
+  let expression = readExpression(state, true);
 
   state.allowWhitespace();
 
@@ -172,6 +154,7 @@ function openEach(state: TemplateParserState, start: number): void {
       let rewind = stripped.assertion.typeAnnotation.start - 2;
       while (state.source.slice(rewind, rewind + 2) !== "as") rewind -= 1;
       state.index = rewind;
+      state.discardComments(rewind);
     }
   }
 
@@ -227,35 +210,23 @@ function openSnippet(state: TemplateParserState, start: number): void {
   if (id.name === "") expected_identifier(state.index);
   state.allowWhitespace();
 
-  const paramsStart = state.index;
   let typeParams: string | undefined;
 
   if (state.isTypeScript && state.match("<")) {
-    const end = matchBracket(state.source, paramsStart, { "<": ">" });
-    typeParams = state.source.slice(paramsStart + 1, end - 1);
+    const typeParamsStart = state.index;
+    const end = parseTypeParametersAt(state, state.source, typeParamsStart);
+    typeParams = state.source.slice(typeParamsStart + 1, end - 1);
     state.index = end;
+    state.allowWhitespace();
   }
 
-  state.allowWhitespace();
   state.eat("(", true);
-
-  let parentheses = 1;
-  while (
-    state.index < state.source.length &&
-    (!state.match(")") || parentheses !== 1)
-  ) {
-    if (state.match("(")) parentheses++;
-    if (state.match(")")) parentheses--;
-    state.index += 1;
-  }
-  state.eat(")", true);
-
-  const { node } = parseExpressionAt(
+  const { params, end } = parseParametersAt(
     state,
-    `${state.source.slice(0, state.index)} => {}`,
-    paramsStart,
-    true,
+    state.source,
+    state.index - 1,
   );
+  state.index = end;
 
   state.eatClosingBrace();
 
@@ -267,12 +238,7 @@ function openSnippet(state: TemplateParserState, start: number): void {
       end: -1,
       expression: id,
       typeParams,
-      // compat: svelte leaves it undefined when the parameters don't parse
-      // as an arrow function's.
-      // eslint-disable-next-line typescript/consistent-type-assertions -- svelte's shape, which its type doesn't allow
-      parameters: (node.type === "ArrowFunctionExpression"
-        ? node.params
-        : undefined) as Pattern[],
+      parameters: params,
       body,
     },
     body,

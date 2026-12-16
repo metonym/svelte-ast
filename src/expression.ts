@@ -1,4 +1,4 @@
-import { parseExpressionAt } from "./acorn-bridge";
+import { parseEachExpressionAt, parseExpressionAt } from "./acorn-bridge";
 import { position } from "./locator";
 import { skipWhitespace } from "./markup";
 import { RESERVED_WORDS } from "./reserved-words";
@@ -362,7 +362,12 @@ function addLocations(node: Node): void {
   }
 }
 
-export function readExpression(state: TemplateParserState): Expression {
+// compat: with `each`, an `as` that doesn't start a type ends the
+// expression, as svelte has it for an `{#each}` block.
+export function readExpression(
+  state: TemplateParserState,
+  each = false,
+): Expression {
   const trivial =
     !state.loc || state.lfOnly
       ? scanTrivialExpression(state.source, state.index, state.isTypeScript)
@@ -373,7 +378,11 @@ export function readExpression(state: TemplateParserState): Expression {
     return trivial;
   }
 
-  const { node, end } = parseExpressionAt(state, state.source, state.index);
+  const { node, end } = (each ? parseEachExpressionAt : parseExpressionAt)(
+    state,
+    state.source,
+    state.index,
+  );
   state.index = end;
   return node;
 }

@@ -35,7 +35,7 @@ export function scanIdentifier(source: string, from: number): number {
 export type StackNode = AST.Root | AST.ElementLike | AST.Block;
 
 export class TemplateParserState {
-  source: string;
+  readonly source: string;
   index = 0;
   readonly loc: boolean;
   readonly lfOnly: boolean;
@@ -134,6 +134,12 @@ export class TemplateParserState {
   eatClosingBrace(): void {
     this.allowWhitespace();
     this.eat("}", true);
+  }
+
+  /** Forgets the comments from `index` on, before reading them again. */
+  discardComments(index: number): void {
+    const { comments } = this.root;
+    while ((comments.at(-1)?.start ?? -1) >= index) comments.pop();
   }
 
   sourceLocation(start: number, end: number): SourceLocation | undefined {

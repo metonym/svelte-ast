@@ -1,49 +1,25 @@
-import { parseExpressionAt, parsePatternAt } from "./acorn-bridge";
-import { matchBracket } from "./bracket";
+import { parsePatternAt, parseTypeAnnotationAt } from "./acorn-bridge";
 import { expected_pattern } from "./errors";
 import { assertType } from "./nodes";
 import type { TemplateParserState } from "./state";
-import type { AssignmentExpression, Pattern } from "./types/estree";
+import type { Pattern } from "./types/estree";
 import type { TSTypeAnnotation, TypeNode } from "./types/typescript";
 
-// acorn reads the parameters after an annotation as a sequence expression
-// and fails on an optional one (`b?: U`). Blanking the `?` keeps the
-// length, so positions in the synthetic source still match the template.
-const REGEX_OPTIONAL_MARK = /\?(?=\s*:)/g;
-
 export function readPattern(state: TemplateParserState): Pattern {
-  const start = state.index;
   const id = state.readIdentifierName();
 
   if (id.name !== "")
     return { ...id, typeAnnotation: readTypeAnnotation(state) };
 
-  const char = state.source[state.index];
-  if (char !== "{" && char !== "[") expected_pattern(state.index);
+  if (!state.match("{") && !state.match("[")) expected_pattern(state.index);
 
-  state.index = matchBracket(state.source, start);
-
-  const pattern =
-    parsePatternAt(state, state.source.slice(0, state.index), start) ??
-    assignedPattern(state, start);
+  const pattern = parsePatternAt(state, state.source, state.index);
   assertType(pattern, "ObjectPattern", "ArrayPattern");
+  state.index = pattern.end;
   const typeAnnotation = readTypeAnnotation(state);
   pattern.typeAnnotation = typeAnnotation;
   if (typeAnnotation) pattern.end = typeAnnotation.end;
   return pattern;
-}
-
-function assignedPattern(
-  state: TemplateParserState,
-  start: number,
-): AssignmentExpression["left"] {
-  const { node } = parseExpressionAt(
-    state,
-    `${state.source.slice(0, state.index)} = 1`,
-    start,
-  );
-  assertType(node, "AssignmentExpression");
-  return node.left;
 }
 
 function readTypeAnnotation(
@@ -53,38 +29,23 @@ function readTypeAnnotation(
   state.allowWhitespace();
 
   // In JavaScript, the `:` is left for the error after the pattern.
-  if (!state.isTypeScript || !state.eat(":")) {
+  if (!state.isTypeScript || !state.match(":")) {
     state.index = start;
     return undefined;
   }
 
-  const insert = "_ as ";
-  const a = state.index - insert.length;
-  const synthetic =
-    state.source.slice(0, a) +
-    insert +
-    state.source.slice(state.index).replace(REGEX_OPTIONAL_MARK, " ");
-
-  let expression = parseExpressionAt(state, synthetic, a).node;
-  if (expression.type === "AssignmentExpression") {
-    let b = expression.right.start;
-    while (synthetic[b] !== "=") b -= 1;
-    expression = parseExpressionAt(state, synthetic.slice(0, b), a).node;
-  }
-  if (expression.type === "SequenceExpression") {
-    expression = expression.expressions[0] ?? expression;
-  }
-
-  state.index = expression.end;
+  const { typeAnnotation, end } = parseTypeAnnotationAt(
+    state,
+    state.source,
+    state.index,
+  );
+  state.index = end;
   return {
     type: "TSTypeAnnotation",
     start,
-    end: state.index,
-    // compat: in JavaScript, `_ as T` isn't one, and svelte leaves
-    // it undefined.
-    // eslint-disable-next-line typescript/consistent-type-assertions -- svelte's shape, which its type doesn't allow
-    typeAnnotation: (expression.type === "TSAsExpression"
-      ? expression.typeAnnotation
-      : undefined) as TypeNode,
+    end,
+    // compat: svelte reads a type, which can't be a predicate.
+    // eslint-disable-next-line typescript/consistent-type-assertions -- tsParseTypeAnnotation's result without a return type's predicate
+    typeAnnotation: typeAnnotation as TypeNode,
   };
 }

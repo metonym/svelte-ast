@@ -2,7 +2,6 @@ import type { Position } from "acorn";
 
 import {
   definePlugin,
-  type DestructuringErrors,
   type ExportedNames,
   extendParser,
   type ForInit,
@@ -23,6 +22,7 @@ import {
   skipComment,
 } from "./comments";
 import { js_parse_error, unexpected_eof } from "./errors";
+import { extractIdentifiers } from "./extract-identifiers";
 import { lineBreaksBefore, locate } from "./locator";
 import { internName } from "./names";
 import { dict, mapChildren } from "./nodes";
@@ -38,6 +38,7 @@ import type {
   Program,
   Statement,
 } from "./types/estree";
+import type { TSTypeAnnotation } from "./types/typescript";
 
 // Acorn's parentheses, which removeParens takes out before svelte's AST
 // sees them. Here, not in nodes.ts, which the entries' types import: the
@@ -447,7 +448,15 @@ function parseMarkupAt(
   sawParenthesized = false;
   return run(context, source, index, true, (ParserClass, options) => {
     options.startLocation ??= acornLocation(index, options.locations);
-    return parseWithSpare(ParserClass, options, source, index, read);
+    try {
+      return parseWithSpare(ParserClass, options, source, index, read);
+    } catch (error) {
+      // What runs to the end of the source is cut short, not wrong.
+      if (isSyntaxErrorAt(error) && error.pos === source.length) {
+        unexpected_eof(source.length);
+      }
+      throw error;
+    }
   });
 }
 
@@ -456,10 +465,9 @@ export function parseExpressionAt(
   source: string,
   index: number,
   keepParens = false,
+  read: Read = readExpression,
 ): { node: Expression; end: number } {
-  const node = estree<Expression>(
-    parseMarkupAt(context, source, index, readExpression),
-  );
+  const node = estree<Expression>(parseMarkupAt(context, source, index, read));
 
   const end = Math.max(node.end, lastCommentEnd());
 
@@ -469,39 +477,119 @@ export function parseExpressionAt(
   };
 }
 
+const readEachExpression: Read = (parser) => {
+  parser.tsEach = true;
+  try {
+    return parser.parseExpression();
+  } finally {
+    parser.tsEach = false;
+  }
+};
+
+// compat: in TypeScript, an `as` that doesn't start a type ends an
+// `{#each}` block's expression, as in `{#each x as { y = z }}`.
+export function parseEachExpressionAt(
+  context: ParseContext,
+  source: string,
+  index: number,
+): { node: Expression; end: number } {
+  return parseExpressionAt(
+    context,
+    source,
+    index,
+    false,
+    context.isTypeScript ? readEachExpression : readExpression,
+  );
+}
+
 export function parsePatternAt(
   context: ParseContext,
   source: string,
   index: number,
-): Pattern | undefined {
-  const comments = context.root.comments.length;
-  let complete = true;
+): Pattern {
   const node = parseMarkupAt(context, source, index, (parser) => {
-    const refDestructuringErrors: DestructuringErrors = {
-      shorthandAssign: -1,
-      trailingComma: -1,
-      parenthesizedAssign: -1,
-      parenthesizedBind: -1,
-      doubleProto: -1,
-    };
-    const left = parser.parseMaybeConditional(
-      undefined,
-      refDestructuringErrors,
-    );
-    if (parser.type !== JSParser.acorn.tokTypes.eof) {
-      complete = false;
-      return left;
-    }
-    const pattern = parser.toAssignable(left, false, refDestructuringErrors);
+    const pattern = parser.parseBindingAtom();
     parser.checkLValPattern(pattern);
+    checkBindings(parser, [pattern]);
     return pattern;
   });
-  if (!complete) {
-    context.root.comments.length = comments;
-    return undefined;
-  }
   const pattern = estree<Pattern>(node);
   return sawParenthesized ? removeParens(pattern) : pattern;
+}
+
+export function parseTypeAnnotationAt(
+  context: ParseContext,
+  source: string,
+  index: number,
+): { typeAnnotation: TSTypeAnnotation["typeAnnotation"]; end: number } {
+  const node = estree<TSTypeAnnotation>(
+    parseMarkupAt(context, source, index, (parser) => {
+      if (!parser.tsParseTypeAnnotation) missingTypeScript();
+      return parser.tsParseTypeAnnotation();
+    }),
+  );
+  return {
+    typeAnnotation: sawParenthesized
+      ? removeParens(node.typeAnnotation)
+      : node.typeAnnotation,
+    end: node.end,
+  };
+}
+
+// Only the end: svelte keeps a snippet's type parameters as their text.
+export function parseTypeParametersAt(
+  context: ParseContext,
+  source: string,
+  index: number,
+): number {
+  return parseMarkupAt(context, source, index, (parser) => {
+    if (!parser.tsParseTypeParameters) missingTypeScript();
+    return parser.tsParseTypeParameters(true);
+  }).end;
+}
+
+// Read as an arrow function's, so acorn checks duplicate names and
+// defaults as it does for svelte.
+export function parseParametersAt(
+  context: ParseContext,
+  source: string,
+  index: number,
+): { params: Pattern[]; end: number } {
+  const node = parseMarkupAt(context, source, index, (parser) => {
+    const { tokTypes } = JSParser.acorn;
+    const node = parser.startNode();
+    parser.expect(tokTypes.parenL);
+    node.params = parser.parseBindingList(tokTypes.parenR, false, true);
+    parser.checkYieldAwaitInDefaultParams();
+    parser.checkParams(node, false);
+    checkBindings(parser, node.params);
+    return parser.finishNode(node, "ArrowFunctionExpression");
+  });
+  const params = node.params.map((param) => estree<Pattern>(param));
+  return {
+    params: sawParenthesized
+      ? params.map((param) => removeParens(param))
+      : params,
+    end: node.end,
+  };
+}
+
+// compat: the TypeScript parser takes `this` and an optional element in
+// a destructuring pattern, which svelte rejects in the markup.
+function checkBindings(parser: ParserInternals, patterns: AcornNode[]): void {
+  for (const node of patterns) {
+    const pattern = estree<Pattern>(node);
+    const binding =
+      pattern.type === "AssignmentPattern" ? pattern.left : pattern;
+    for (const id of extractIdentifiers(binding)) {
+      if (id.name === "this") {
+        parser.raise(id.start, "Unexpected keyword 'this'");
+      }
+      if (id.optional && id !== binding) {
+        parser.raise(id.start, "A binding element cannot be optional");
+      }
+    }
+  }
 }
 
 export function parseStatementAt(

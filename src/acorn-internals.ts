@@ -263,6 +263,14 @@ export interface ParserInternals {
     forInit?: ForInit,
   ): Node;
   parseFunctionParams(node: Node): void;
+  checkParams(node: Node, allowDuplicates?: boolean): void;
+  checkYieldAwaitInDefaultParams(): void;
+
+  // The TypeScript plugin's, for the markup's types: `tsEach` is set
+  // while it reads an `{#each}` block's expression.
+  tsEach?: boolean;
+  tsParseTypeAnnotation?(): Node;
+  tsParseTypeParameters?(constOnly?: boolean): Node;
   parseFunctionBody(
     node: Node,
     isArrowFunction: boolean,

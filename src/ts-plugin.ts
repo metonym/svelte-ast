@@ -90,6 +90,19 @@ const CHAR_SQUOTE = 39;
 
 const SPECULATION_FAILED = new SyntaxError("speculative parse failed");
 
+const INVALID_TYPE_PARAMETER_MODIFIER =
+  // eslint-disable-next-line no-template-curly-in-string -- the text of a template literal, as acorn-typescript's message has it
+  "({ modifier }) => `'${modifier}' modifier can only appear on a type parameter of a class, interface or type alias.`";
+
+type CommentArgs = [
+  block: boolean,
+  text: string,
+  start: number,
+  end: number,
+  startLoc?: Position,
+  endLoc?: Position,
+];
+
 export const tsPlugin: Plugin = definePlugin((Base) => {
   const {
     tokTypes: tt,
@@ -112,23 +125,24 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
     tsSpeculating = 0;
     tsCommentEnd = 0;
     tsBodilessAt = -1;
+    override tsEach = false;
+    /** The comments read while trying an `{#each}` block's `as` type. */
+    tsHeldComments: CommentArgs[] | null = null;
+    // Private, so a reused parser's fields still match a new one's.
+    #onComment: ((...args: CommentArgs) => void) | null = null;
 
     constructor(options: ParserOptions, input: string, startPos?: number) {
       super(options, input, startPos);
       if (options.ambient) this.tsAmbient = true;
       const onComment = this.options.onComment;
       if (typeof onComment === "function") {
-        this.options.onComment = (
-          block: boolean,
-          text: string,
-          start: number,
-          end: number,
-          startLoc?: Position,
-          endLoc?: Position,
-        ) => {
+        this.#onComment = onComment;
+        this.options.onComment = (...args: CommentArgs) => {
+          const [, , start, end] = args;
           if (start < this.tsCommentEnd) return;
           this.tsCommentEnd = end;
-          onComment.call(this, block, text, start, end, startLoc, endLoc);
+          if (this.tsHeldComments) this.tsHeldComments.push(args);
+          else this.#onComment?.call(this, ...args);
         };
       }
     }
@@ -146,6 +160,8 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
       this.tsSpeculating = 0;
       this.tsCommentEnd = 0;
       this.tsBodilessAt = -1;
+      this.tsEach = false;
+      this.tsHeldComments = null;
     }
 
     override getTokenFromCode(code: number) {
@@ -344,7 +360,7 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
       if (this.options.locations) node.loc.start = from.loc.start;
     }
 
-    tsParseTypeAnnotation(returnType = false) {
+    override tsParseTypeAnnotation(returnType = false) {
       const node = this.startNode();
       node.typeAnnotation = this.tsInType(() => {
         this.next();
@@ -906,7 +922,8 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
       return this.input.charCodeAt(at) === CHAR_COLON;
     }
 
-    tsParseTypeParameters() {
+    /** `constOnly` for a function's, which can't take `in` or `out`. */
+    override tsParseTypeParameters(constOnly = false) {
       return this.tsInType(() => {
         const node = this.startNode();
         this.next();
@@ -919,8 +936,19 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
               this.isContextual("out")) &&
             isIdentifierStart(this.tsPeekChar())
           ) {
-            parameter[this.value] = true;
+            const modifier = this.value;
+            const again = parameter[modifier] === true;
+            parameter[modifier] = true;
             this.next();
+            if (!constOnly) continue;
+            if (again) {
+              this.raise(this.start, `Duplicate modifier: '${modifier}'.`);
+            }
+            if (modifier !== "const") {
+              // compat: acorn-typescript's message is its template
+              // function's source.
+              this.raise(this.start, INVALID_TYPE_PARAMETER_MODIFIER);
+            }
           }
           parameter.name = this.tsParseTypeParameterName();
           if (this.eat(tt._extends)) parameter.constraint = this.tsParseType();
@@ -2236,6 +2264,56 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
     }
 
     override parseExprOp(
+      left: Node,
+      leftStartPos: number,
+      leftStartLoc: Position,
+      minPrec: number,
+      forInit: ForInit,
+    ): Node {
+      if (!this.tsEach || !this.isContextual("as")) {
+        return this.tsParseExprOp(
+          left,
+          leftStartPos,
+          leftStartLoc,
+          minPrec,
+          forInit,
+        );
+      }
+      // In `{#each x as { y = z }}`, `{ y = z }` isn't a type, so the
+      // expression ends before the `as`, and the comments read past it
+      // are read again with the pattern.
+      const state = this.tsSnapshot();
+      const commentEnd = this.tsCommentEnd;
+      const outer = this.tsHeldComments;
+      const held: CommentArgs[] = [];
+      this.tsHeldComments = held;
+      this.tsSpeculating++;
+      try {
+        const node = this.tsParseExprOp(
+          left,
+          leftStartPos,
+          leftStartLoc,
+          minPrec,
+          forInit,
+        );
+        this.tsHeldComments = outer;
+        for (const args of held) {
+          if (outer) outer.push(args);
+          else this.#onComment?.call(this, ...args);
+        }
+        return node;
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        this.tsRestore(state);
+        this.tsCommentEnd = commentEnd;
+        return left;
+      } finally {
+        this.tsHeldComments = outer;
+        this.tsSpeculating--;
+      }
+    }
+
+    tsParseExprOp(
       left: Node,
       leftStartPos: number,
       leftStartLoc: Position,

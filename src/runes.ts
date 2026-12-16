@@ -304,7 +304,7 @@ function declaredIn(
   } else if (node.type === "CatchClause" && node.param) {
     patterns.push(node.param);
   } else if (node.type === "SnippetBlock") {
-    patterns.push(...(node.parameters ?? []));
+    patterns.push(...node.parameters);
   } else if (node.type === "EachBlock" && node.context) {
     patterns.push(node.context);
   }

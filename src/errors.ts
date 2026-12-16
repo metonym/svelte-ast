@@ -1,4 +1,4 @@
-// Generated from svelte 5.59.1's errors.js. Do not edit.
+// Generated from svelte 5.61.1's errors.js. Do not edit.
 import { type NodeLike, ParseError } from "./parse-error";
 
 /**
@@ -143,8 +143,6 @@ export type ParseErrorCode =
   | "unexpected_eof"
   /** '<word>' is a reserved word in JavaScript and cannot be used here. */
   | "unexpected_reserved_word"
-  /** Unterminated string constant. */
-  | "unterminated_string_constant"
   /** Void elements cannot have children or closing tags. */
   | "void_element_invalid_content";
 
@@ -571,14 +569,6 @@ export function unexpected_reserved_word(node: NodeLike, word: string): never {
     node,
     "unexpected_reserved_word",
     `'${word}' is a reserved word in JavaScript and cannot be used here`,
-  );
-}
-
-export function unterminated_string_constant(node: NodeLike): never {
-  throw new ParseError(
-    node,
-    "unterminated_string_constant",
-    "Unterminated string constant",
   );
 }
 
