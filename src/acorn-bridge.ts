@@ -30,6 +30,7 @@ import { RESERVED_WORDS } from "./reserved-words";
 import { hasName } from "./scope-names";
 import { missingTypeScript } from "./support";
 import type {
+  BaseExpression,
   Expression,
   ModuleDeclaration,
   Node,
@@ -37,6 +38,20 @@ import type {
   Program,
   Statement,
 } from "./types/estree";
+
+// Acorn's parentheses, which removeParens takes out before svelte's AST
+// sees them. Here, not in nodes.ts, which the entries' types import: the
+// published types can't carry a `declare module` of an internal file.
+declare module "./types/estree" {
+  interface ExpressionMap {
+    ParenthesizedExpression: ParenthesizedExpression;
+  }
+}
+
+interface ParenthesizedExpression extends BaseExpression {
+  type: "ParenthesizedExpression";
+  expression: Expression;
+}
 
 let sawParenthesized = false;
 

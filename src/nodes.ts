@@ -1,16 +1,5 @@
 import type { ParseErrorCode } from "./errors";
-import type { BaseExpression, Expression, Node } from "./types/estree";
-
-declare module "./types/estree" {
-  interface ExpressionMap {
-    ParenthesizedExpression: ParenthesizedExpression;
-  }
-}
-
-interface ParenthesizedExpression extends BaseExpression {
-  type: "ParenthesizedExpression";
-  expression: Expression;
-}
+import type { Node } from "./types/estree";
 
 export function isNode(value: unknown): value is Node {
   return (
