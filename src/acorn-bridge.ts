@@ -359,11 +359,13 @@ export function parseProgram(
   source: string,
   start = 0,
 ): Program {
+  // The comments before `start` belong to the markup or to another
+  // script, so `run` attaches only the ones from `start` on.
   return estree(
     run(
       context,
       source,
-      0,
+      start,
       false,
       (ParserClass, options) => {
         if (start > 0 && options.locations) {
