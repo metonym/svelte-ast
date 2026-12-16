@@ -535,8 +535,25 @@ export function parseStatementsAt(
 
 function removeParens<T extends Node>(node: T): T;
 function removeParens(node: Node): Node {
-  let inner = node;
-  while (inner.type === "ParenthesizedExpression") inner = inner.expression;
-  mapChildren(inner, removeParens);
+  if (node.type !== "ParenthesizedExpression") {
+    mapChildren(node, removeParens);
+    return node;
+  }
+  const inner = removeParens(node.expression);
+  // compat: svelte 5.59.2 keeps the comments on the parentheses, like
+  // `/* a */` in `{/* a */ (value)}`, on the expression inside them.
+  const { leadingComments, trailingComments } = node;
+  if (leadingComments) {
+    inner.leadingComments = [
+      ...leadingComments,
+      ...(inner.leadingComments ?? []),
+    ];
+  }
+  if (trailingComments) {
+    inner.trailingComments = [
+      ...(inner.trailingComments ?? []),
+      ...trailingComments,
+    ];
+  }
   return inner;
 }
