@@ -52,7 +52,8 @@ function readTypeAnnotation(
   const start = state.index;
   state.allowWhitespace();
 
-  if (!state.eat(":")) {
+  // In JavaScript, the `:` is left for the error after the pattern.
+  if (!state.isTypeScript || !state.eat(":")) {
     state.index = start;
     return undefined;
   }

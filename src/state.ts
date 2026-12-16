@@ -59,11 +59,12 @@ export class TemplateParserState {
     originalLength: number,
     support: Support,
     options: ParseOptions = {},
+    typescript = false,
   ) {
     this.source = source;
     this.loc = options.loc ?? false;
     this.lfOnly = this.loc && !REGEX_NON_LF_LINE_BREAK.test(source);
-    this.isTypeScript = isTypeScript(source);
+    this.isTypeScript = typescript || isTypeScript(source);
     this.typescript = support.typescript;
     if (this.isTypeScript && !this.typescript) missingTypeScript();
     this.entityNames = support.entityNames;

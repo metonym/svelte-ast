@@ -1,4 +1,4 @@
-import { componentState, finishComponent, readNode } from "./component";
+import { readComponent, readNode } from "./component";
 import { topLevelTags } from "./component-lexer";
 import { readElement } from "./elements";
 import { decodeCharacterReferences } from "./html-entities";
@@ -12,9 +12,7 @@ export function parseComponentSections(
   options: ParseOptions | undefined,
   support: Support,
 ): AST.Root {
-  const state = componentState(source, options, support);
-  readTopLevelTags(state);
-  return finishComponent(state);
+  return readComponent(source, options, support, readTopLevelTags);
 }
 
 function readTopLevelTags(state: TemplateParserState): void {

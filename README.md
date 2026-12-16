@@ -668,7 +668,7 @@ const { parseSections } = createSectionsParser({ typescript });
 
 | Support | Without it |
 |:---|:---|
-| `typescript` from `svelte-ast/typescript` | A component with `<script lang="ts">`, or `typescript: true`, throws an `Error`, not a `ParseError`: a missing import, not a syntax error, and never a JavaScript AST of TypeScript |
+| `typescript` from `svelte-ast/typescript` | A component with `<script lang="ts">`, or `typescript: true`, throws an `Error`, not a `ParseError`: a missing import, not a syntax error, and never a JavaScript AST of TypeScript. TypeScript in a component without `lang="ts"` throws svelte's error without its hint at the missing `lang="ts"` |
 | `entities` from `svelte-ast/entities` (`createParser` and `createSectionsParser` only) | Numeric references, such as `&#169;`, and `&amp;`, `&apos;`, `&gt;`, `&lt;` and `&quot;` are decoded, but other names, such as `&copy;`, are left as written, so `Text.data` differs from svelte's where the source uses them |
 
 Both also export `ParseError`, the same class as `svelte-ast`'s,
