@@ -58,7 +58,8 @@ export type TSExpression =
   | TSInstantiationExpression
   | TSNonNullExpression
   | TSSatisfiesExpression
-  | TSTypeAssertion;
+  | TSTypeAssertion
+  | TSTypeCastExpression;
 
 export type TypeNode =
   | TSAnyKeyword
@@ -567,6 +568,16 @@ export interface TSTypeAssertion extends BaseNode {
   type: "TSTypeAssertion";
   typeAnnotation: TypeNode;
   expression: Expression;
+}
+
+/**
+ * `(a: T)`, a Flow-style cast that acorn-typescript reads and TypeScript
+ * doesn't. It starts at the `:`, or at the `?` of `(a?: T)`.
+ */
+export interface TSTypeCastExpression extends BaseNode {
+  type: "TSTypeCastExpression";
+  expression: Expression;
+  typeAnnotation: TSTypeAnnotation;
 }
 
 export interface TSNonNullExpression extends BaseNode {

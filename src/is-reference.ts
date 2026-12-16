@@ -41,6 +41,7 @@ export function isReference(
     case "TSTypeAssertion":
     case "TSNonNullExpression":
     case "TSInstantiationExpression":
+    case "TSTypeCastExpression":
     case "TSExportAssignment":
       return node === parent.expression;
     case "TSEnumMember":

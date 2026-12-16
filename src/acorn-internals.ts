@@ -242,6 +242,7 @@ export interface ParserInternals {
     isBinding: boolean,
     refDestructuringErrors?: DestructuringErrors | null,
   ): Node;
+  toAssignableList(exprList: Node[], isBinding: boolean): Node[];
 
   parseStatement(
     context: string | null,

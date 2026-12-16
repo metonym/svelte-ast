@@ -240,6 +240,7 @@ export const visitorKeys = {
   TSTypeAssertion: ["typeAnnotation", "expression"],
   TSNonNullExpression: ["expression"],
   TSInstantiationExpression: ["expression", "typeArguments"],
+  TSTypeCastExpression: ["expression", "typeAnnotation"],
 } as const;
 
 /**
@@ -356,20 +357,20 @@ const valueOverrides = {
   TSSatisfiesExpression: ["expression"],
   TSTypeAssertion: ["expression"],
   TSInstantiationExpression: ["expression"],
+  TSTypeCastExpression: ["expression"],
 } as const;
 /**
  * {@link visitorKeys} without TypeScript's types: a {@link walk} with it
- * reaches every value and binding but no type annotation, type
- * parameter, type argument, `implements` clause or type in `as` and
- * `satisfies`, so an `Identifier` it reaches in a TypeScript node is
- * never a type's name. It still enters a declaration that holds only
- * types, such as `type T = ...`, `interface I {}` or an index signature,
- * but not its children, and of `declare function f(): void` it visits
- * only the name. The
- * TypeScript nodes it enters children of hold values: `as`,
- * `satisfies`, `<T>a`, `a!` and `a<T>` hold their expression, an enum
- * its members, a namespace its body, `import a = b` and `export =` their
- * value, and a parameter property its parameter.
+ * reaches every value and binding but no type annotation, type parameter,
+ * type argument, `implements` clause or type in `as` and `satisfies`, so
+ * an `Identifier` it reaches in a TypeScript node is never a type's name.
+ * It still enters a declaration that holds only types, such as
+ * `type T = ...`, `interface I {}` or an index signature, but not its
+ * children, and of `declare function f(): void` it visits only the name.
+ * The TypeScript nodes it enters children of hold values: `as`,
+ * `satisfies`, `<T>a`, `a!`, `a<T>` and `(a: T)` hold their expression, an
+ * enum its members, a namespace its body, `import a = b` and `export =`
+ * their value, and a parameter property its parameter.
  */
 export const valueVisitorKeys: Omit<
   typeof visitorKeys,

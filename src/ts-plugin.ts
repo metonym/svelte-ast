@@ -1597,7 +1597,11 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
     ) {
       if (node && !isBinding && TS_EXPRESSION_WRAPPERS.has(node.type))
         return node;
-      return super.toAssignable(node, isBinding, refDestructuringErrors);
+      const target =
+        node?.type === "TSTypeCastExpression"
+          ? this.tsCastToParameter(node)
+          : node;
+      return super.toAssignable(target, isBinding, refDestructuringErrors);
     }
 
     override declareName(name: string, bindingType: number, pos: number) {
@@ -1994,8 +1998,40 @@ export const tsPlugin: Plugin = definePlugin((Base) => {
       return next === CHAR_EQ && this.input.charCodeAt(at + 1) !== CHAR_EQ;
     }
 
+    // A parenthesized item with a type, `(a: T)`, is a Flow-style cast:
+    // acorn-typescript keeps it as a `TSTypeCastExpression` starting at
+    // the `?` or `:`, and unwraps it when the parentheses are an arrow's
+    // parameters or an assignment's target.
     override parseParenItem(item: Node) {
-      return this.tsParseBindingSuffix(item, true);
+      const start = this.start;
+      const startLoc = this.startLoc;
+      if (this.eat(tt.question)) {
+        item.optional = true;
+        this.tsResetEnd(item);
+      }
+      if (this.type !== tt.colon) return item;
+      const cast = this.startNodeAt(start, startLoc);
+      cast.expression = item;
+      cast.typeAnnotation = this.tsParseTypeAnnotation();
+      return this.finishNode(cast, "TSTypeCastExpression");
+    }
+
+    // The cast ends where its type does.
+    tsCastToParameter(cast: Node) {
+      const { expression } = cast;
+      expression.typeAnnotation = cast.typeAnnotation;
+      expression.end = cast.end;
+      if (this.options.locations) expression.loc.end = cast.loc.end;
+      return expression;
+    }
+
+    override toAssignableList(exprList: Node[], isBinding: boolean) {
+      for (let i = 0; i < exprList.length; i++) {
+        const expr = exprList[i];
+        if (expr?.type === "TSTypeCastExpression")
+          exprList[i] = this.tsCastToParameter(expr);
+      }
+      return super.toAssignableList(exprList, isBinding);
     }
 
     tsTryArrowReturnType() {
