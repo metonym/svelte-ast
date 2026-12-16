@@ -104,7 +104,8 @@ export interface Binding {
    * alias or interface. For a
    * prop destructured from `$props()`, its default, without `$bindable`:
    * `"md"` in `let { size = "md" } = $props()` or in `let { size =
-   * $bindable("md") } = $props()`. `null` otherwise.
+   * $bindable("md") } = $props()`. `null` otherwise, including for any
+   * other destructured variable: `a` in `let { a } = b`.
    */
   readonly initial: AST.SvelteNode | null;
   readonly scope: Scope;
@@ -1345,7 +1346,8 @@ class Analysis implements Scopes {
         scope,
         kind,
         declarator,
-        declarator.init ?? null,
+        // A destructured name starts as part of the value, not all of it.
+        declarator.id.type === "Identifier" ? (declarator.init ?? null) : null,
       );
       this.declarators.push([declarator, scope]);
       if (declarator.init) this.visit(declarator.init, declarator, scope);
@@ -1719,8 +1721,11 @@ class Analysis implements Scopes {
       if (!RUNE_NAMES.has(name)) {
         store = declaration;
       } else if (declaration !== null) {
-        const initial = declaration.initial;
-        const rune = runeOf(initial, this.instance, null);
+        const { initial, declaration: declarator } = declaration;
+        const rune =
+          declarator.type === "VariableDeclarator"
+            ? runeOf(declarator.init ?? null, this.instance, null)
+            : null;
         if (
           (rune === null || (name !== "$props" && rune === "$props")) &&
           !(

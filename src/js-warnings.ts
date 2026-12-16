@@ -11,6 +11,7 @@ import { extractIdentifiers } from "./extract-identifiers";
 import { isTypeScript } from "./markup";
 import { slotOf } from "./markup-walk";
 import { fieldsOf, isNode, SvelteAstError } from "./nodes";
+import type { Binding } from "./scope";
 import {
   mayHaveScopeWarnings,
   needsMarkupWalk,
@@ -103,6 +104,28 @@ const FUNCTIONS = new Set([
   "FunctionExpression",
   "ArrowFunctionExpression",
 ]);
+
+// A `{let}` tag's read of these takes a value that can change while the
+// fragment stays: an `{#each}` item, unless it's its own key; a keyed
+// `{#each}` block's index, unless that's the key; a snippet's parameter.
+function changesInPlace(binding: Binding): boolean {
+  const block = binding.declaration;
+  if (binding.kind === "snippet-param") return true;
+  if (block.type !== "EachBlock") return false;
+  const { key, context, index } = block;
+  if (binding.kind === "each") {
+    return !(
+      key?.type === "Identifier" &&
+      context?.type === "Identifier" &&
+      key.name === context.name
+    );
+  }
+  return (
+    binding.kind === "each-index" &&
+    key !== undefined &&
+    (key.type !== "Identifier" || key.name !== index)
+  );
+}
 
 /** Whether svelte drops `node`, with its comments, before its analysis. */
 function typeOnly(node: Node): boolean {
@@ -249,6 +272,12 @@ class Walker {
   customElementProps = false;
   // svelte's `state.function_depth`.
   private functionDepth = 0;
+  // svelte's `state.declaration_tag_function_depth`: in a `{let}` or
+  // `{const}` tag, its scope's function depth; -1 elsewhere.
+  private declarationTagDepth = -1;
+  // The function depth of the scope each `{#each}` and `{#snippet}`
+  // block declares its bindings in.
+  private readonly blockDepths = new Map<Node, number>();
   // The nodes from the walk's root to the one it visits, with
   // TypeScript's wrappers left out.
   private readonly path: Node[] = [];
@@ -594,6 +623,7 @@ class Walker {
       case "EachBlock":
         this.child(node.expression, node, ignores);
         this.depth++;
+        this.blockDepths.set(node, this.depth);
         this.fragment(node.body.nodes, ignores);
         this.child(node.key, node, ignores);
         this.depth--;
@@ -610,6 +640,7 @@ class Walker {
         this.child(node.fragment, node, ignores);
         return;
       case "SnippetBlock":
+        this.blockDepths.set(node, this.depth + 1);
         this.scoped(node, ignores);
         return;
       case "ConstTag": {
@@ -622,9 +653,12 @@ class Walker {
       }
       case "DeclarationTag": {
         const outer = this.functionDepth;
+        const outerTag = this.declarationTagDepth;
         this.functionDepth = this.depth;
+        this.declarationTagDepth = this.depth;
         this.child(node.declaration, node, ignores);
         this.functionDepth = outer;
+        this.declarationTagDepth = outerTag;
         return;
       }
       case "RenderTag": {
@@ -745,11 +779,22 @@ class Walker {
     if (binding === null || binding.node === node) return;
     if (this.runes) {
       const kind = facts.kinds.get(binding);
+      const depth =
+        facts.depths.get(binding) ?? this.blockDepths.get(binding.declaration);
+      // A `{let}` or `{const}` tag runs once, so its reads that aren't
+      // in a closure take the first value of what's around it.
+      const tagRead =
+        this.declarationTagDepth !== -1 &&
+        this.functionDepth === this.declarationTagDepth &&
+        depth !== undefined &&
+        depth <= this.declarationTagDepth;
       if (
-        kind === undefined ||
-        kind === "bindable_prop" ||
-        (kind === "state" && !facts.stateIsStatic(binding)) ||
-        facts.depths.get(binding) !== this.functionDepth ||
+        depth === undefined ||
+        (depth !== this.functionDepth && !tagRead) ||
+        (kind === undefined
+          ? !tagRead || !changesInPlace(binding)
+          : kind === "bindable_prop" ||
+            (kind === "state" && !facts.stateIsStatic(binding))) ||
         (parent?.type === "AssignmentExpression" &&
           this.unwrap(parent.left) === node) ||
         parent?.type === "UpdateExpression"
@@ -760,7 +805,7 @@ class Walker {
         ignores,
         node,
         "state_referenced_locally",
-        `This reference only captures the initial value of \`${node.name}\`. Did you mean to reference it inside a ${this.capture(facts)} instead?`,
+        `This reference only captures the initial value of \`${node.name}\`. Did you mean to reference it inside a ${this.capture()} instead?`,
       );
     } else if (
       this.reactive &&
@@ -777,19 +822,19 @@ class Walker {
   }
 
   /**
-   * What would keep the reference up to date: `$derived` around
-   * `$state(f(x))`. svelte doesn't look at the identifier itself, so
-   * `$state(x)` gives `closure`.
+   * What would keep the reference up to date: `$derived(...)` for one in
+   * a variable's initializer, outside a function; a closure otherwise.
    */
-  private capture(facts: ScopeFacts): string {
+  private capture(): string {
     for (let i = this.path.length - 2; i >= 0; i--) {
       const node = this.path[i];
       if (!node || FUNCTIONS.has(node.type)) break;
-      if (node.type === "CallExpression" && i < this.path.length - 2) {
-        const child = this.path[i + 1];
-        if (!node.arguments.some((arg) => this.unwrap(arg) === child)) continue;
-        const rune = facts.rune(node);
-        if (rune === "$state" || rune === "$state.raw") return "derived";
+      if (
+        node.type === "VariableDeclarator" &&
+        node.init &&
+        this.unwrap(node.init) === this.path[i + 1]
+      ) {
+        return "`$derived(...)`";
       }
     }
     return "closure";

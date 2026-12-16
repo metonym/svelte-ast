@@ -50,6 +50,9 @@ function mayCreateComponent(source: string): boolean {
 
 // A `{let}` or `{const}` tag.
 const DECLARATION_TAG = /\{\s*(?:let|const)\s/;
+// A `{let}` tag warns on a read of a rune's binding, an `{#each}` item
+// or index, or a snippet's parameter, so the gate passes on any of them.
+const TAG_READABLE = /\$(?:state|derived|props)\b|\{#(?:each|snippet)\s/;
 
 /**
  * Whether a component may get a scope warning, from its source and the
@@ -71,8 +74,8 @@ export function mayHaveScopeWarnings(
   }
   if (customElementProps && source.includes("$props")) return true;
   if (ast.instance === null && ast.module === null) {
-    // A `{let}` tag declares the only bindings.
-    return RUNE_DECLARATION.test(source) && DECLARATION_TAG.test(source);
+    // The markup declares the only bindings.
+    return TAG_READABLE.test(source) && DECLARATION_TAG.test(source);
   }
   const gate = new Gate(ast, source);
   return gate.storeRuneConflict() || gate.nonReactiveUpdate() || gate.state();
@@ -273,8 +276,10 @@ class Gate {
    * function between them, or a `{let}` tag declares a rune's binding.
    */
   state(): boolean {
+    if (DECLARATION_TAG.test(this.markup()) && TAG_READABLE.test(this.source)) {
+      return true;
+    }
     if (!RUNE_DECLARATION.test(this.source)) return false;
-    if (DECLARATION_TAG.test(this.markup())) return true;
     return this.scan().reads.some(
       ({ name, ifWritten }) => !ifWritten || this.mayBeWritten(name),
     );
@@ -517,7 +522,8 @@ const STATE_RUNES = new Set([
 /**
  * Whether the scope warnings need a walk of the scripts. In runes mode,
  * state_referenced_locally needs a rune's binding read in a script with
- * no function between them; the walk's depths then decide.
+ * no function between them, or read in the markup when a `{let}` or
+ * `{const}` tag may read it there; the walk's depths then decide.
  */
 export function needsScriptWalk(
   ast: AST.Root,
@@ -538,6 +544,7 @@ export function needsScriptWalk(
   const deeper: Span[] = [];
   const candidates: Reference[] = [];
   const exported = facts.exports(ast);
+  const tags = DECLARATION_TAG.test(source);
   for (const reference of facts.scopes.allReferences()) {
     const { binding, parent } = reference;
     if (
@@ -552,9 +559,16 @@ export function needsScriptWalk(
     const kind = facts.staticKind(binding);
     if (
       kind === null ||
-      (kind === "$state" && !facts.mayBeStatic(binding, exported)) ||
-      !scripts.some((script) => contains(script, reference.node))
+      (kind === "$state" && !facts.mayBeStatic(binding, exported))
     ) {
+      continue;
+    }
+    if (!scripts.some((script) => contains(script, reference.node))) {
+      // A tag's read of a script's binding needs its kind and depth.
+      const { node } = binding;
+      if (tags && node && scripts.some((script) => contains(script, node))) {
+        return true;
+      }
       continue;
     }
     let scope: Scope | null = reference.scope;
@@ -584,7 +598,7 @@ export function needsScriptWalk(
  * Whether the scope warnings need a walk of the markup: for
  * state_referenced_locally on a `{let}` tag's binding,
  * legacy_component_creation and reactive_declaration_invalid_placement
- * in an event handler. A script's bindings never warn there.
+ * in an event handler.
  */
 export function needsMarkupWalk(source: string, runes: boolean): boolean {
   return (
@@ -817,8 +831,13 @@ export class ScopeFacts {
     if (value.type === "Identifier" && lookup) {
       const binding = this.referenced(value);
       const initial = binding === null ? null : this.initialOf(binding);
+      // compat: svelte proxies no prop's fallback, since the parent may
+      // pass the value.
+      const kind = binding === null ? undefined : this.kinds.get(binding);
       if (
         binding !== null &&
+        kind !== "prop" &&
+        kind !== "bindable_prop" &&
         !this.reassigned(binding) &&
         initial !== null &&
         initial.type !== "FunctionDeclaration" &&
