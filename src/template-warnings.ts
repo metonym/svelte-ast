@@ -550,7 +550,9 @@ class TemplateWarnings extends MarkupWalk {
     let name = basename.replace(".svelte", "");
     if (name === "index" && folder && folder !== "src") name = folder;
     name = name.charAt(0).toUpperCase() + name.slice(1);
-    return [this.generate(name), basename];
+    // compat: svelte 5.59.2 prefixes a `$` name with `_`, since `$` names
+    // are its own (`$$props`, `$$index`).
+    return [this.generate(name.replace(/^\$/, "_$")), basename];
   }
 
   /**
@@ -562,21 +564,9 @@ class TemplateWarnings extends MarkupWalk {
       .replace(NOT_IDENTIFIER, "_")
       .replace(LEADING_DIGIT, "_");
     const taken = this.options.scopes().names();
-    // Each `{#each}` takes a `$$index` name as svelte reads the markup.
-    const eaches = countEaches(this.ast.fragment);
-    for (let i = 0; i < eaches; i++) {
-      taken.add(i === 0 ? "$$index" : `$$index_${i}`);
-    }
-    let n = base === "$$index" ? eaches : 0;
-    let name: string;
-    if (n === 0) {
-      name = base;
-      n = 1;
-    } else {
-      name = `${base}_${n}`;
-      n++;
-    }
-    // It starts with a capital, `_` or `$`, so it is never a reserved word.
+    let name = base;
+    let n = 1;
+    // It starts with a capital or `_`, so it is never a reserved word.
     while (taken.has(name)) name = `${base}_${n++}`;
     return name;
   }
@@ -663,40 +653,4 @@ function insideRest(pattern: Pattern, id: Identifier): boolean {
     default:
       return false;
   }
-}
-
-function countEaches(fragment: AST.Fragment): number {
-  let count = 0;
-  const visit = (nodes: readonly Node[]): void => {
-    for (const node of nodes) {
-      switch (node.type) {
-        case "EachBlock":
-          count++;
-          visit(node.body.nodes);
-          if (node.fallback) visit(node.fallback.nodes);
-          break;
-        case "IfBlock":
-          visit(node.consequent.nodes);
-          if (node.alternate) visit(node.alternate.nodes);
-          break;
-        case "AwaitBlock":
-          if (node.pending) visit(node.pending.nodes);
-          if (node.then) visit(node.then.nodes);
-          if (node.catch) visit(node.catch.nodes);
-          break;
-        case "KeyBlock":
-          visit(node.fragment.nodes);
-          break;
-        case "SnippetBlock":
-          visit(node.body.nodes);
-          break;
-        default:
-          if ("fragment" in node && node.fragment) {
-            visit(node.fragment.nodes);
-          }
-      }
-    }
-  };
-  visit(fragment.nodes);
-  return count;
 }
