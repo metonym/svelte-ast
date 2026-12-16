@@ -84,7 +84,7 @@ function readBody(state: TemplateParserState): BodyNode[] {
   const children: BodyNode[] = [];
 
   for (;;) {
-    allowCommentOrWhitespace(state, true);
+    allowCommentOrWhitespace(state, true, true);
     if (state.match("</style") || state.index >= state.source.length) break;
     children.push(state.match("@") ? readAtRule(state) : readRule(state));
   }
@@ -650,6 +650,7 @@ function readIdentifier(state: TemplateParserState): string {
 function allowCommentOrWhitespace(
   state: TemplateParserState,
   capture: boolean,
+  topLevel = false,
 ): void {
   const source = state.source;
   state.allowWhitespace();
@@ -659,9 +660,14 @@ function allowCommentOrWhitespace(
     if (code === SLASH && source.charCodeAt(state.index + 1) === ASTERISK) {
       const comment = readComment(state);
       if (capture) comments.push(comment);
-    } else if (code === LESS_THAN && state.eat("<!--")) {
-      state.readUntil("-->");
-      state.eat("-->", true);
+    } else if (
+      topLevel &&
+      ((code === LESS_THAN && state.eat("<!--")) ||
+        (code === HYPHEN && state.eat("-->")))
+    ) {
+      // compat: svelte 5.59.2 reads `<!--` and `-->` as CSS does: not a
+      // comment, but tokens ignored at the top level of a stylesheet, and
+      // only there.
     } else {
       break;
     }
