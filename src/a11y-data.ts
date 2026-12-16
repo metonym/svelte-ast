@@ -1,4 +1,4 @@
-// Generated from svelte 5.59.1's a11y constants, aria-query and
+// Generated from svelte 5.61.1's a11y constants, aria-query and
 // axobject-query. Do not edit.
 
 export const a11yDistractingElements = ["blink", "marquee"] as const;

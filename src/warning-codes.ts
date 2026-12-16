@@ -1,4 +1,4 @@
-// Generated from svelte 5.59.1's warnings.js, constants.js and
+// Generated from svelte 5.61.1's warnings.js, constants.js and
 // extract_svelte_ignore.js. Do not edit.
 
 /**

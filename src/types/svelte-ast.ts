@@ -1,4 +1,4 @@
-// Generated from svelte 5.59.1's types (MIT). Do not edit.
+// Generated from svelte 5.61.1's types (MIT). Do not edit.
 import type {
   ArrayExpression,
   ArrowFunctionExpression,
@@ -128,7 +128,10 @@ export declare namespace AST {
     declaration: VariableDeclaration;
   }
 
-  /** A `{@debug ...}` tag */
+  /**
+   * A `{@debug ...}` tag
+   * @deprecated Use `$inspect(...)` instead.
+   */
   export interface DebugTag extends BaseNode {
     type: "DebugTag";
     identifiers: Identifier[];
