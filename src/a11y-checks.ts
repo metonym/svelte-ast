@@ -673,10 +673,18 @@ function checkElement(
       break;
     }
     case "img": {
-      const alt = staticTextValue(attributeMap.get("alt"));
+      const altAttribute = attributeMap.get("alt");
+      const alt = staticTextValue(altAttribute);
       const ariaHidden = staticValue(attributeMap.get("aria-hidden"));
-      if (alt && !ariaHidden && !hasSpread && REDUNDANT_IMG_ALT.test(alt)) {
-        warn(node, "a11y_img_redundant_alt", a11y_img_redundant_alt());
+      if (
+        altAttribute &&
+        alt &&
+        ariaHidden !== true &&
+        ariaHidden !== "true" &&
+        !hasSpread &&
+        REDUNDANT_IMG_ALT.test(alt)
+      ) {
+        warn(altAttribute, "a11y_img_redundant_alt", a11y_img_redundant_alt());
       }
       break;
     }
