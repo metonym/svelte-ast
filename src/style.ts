@@ -8,8 +8,10 @@ import { isDigit, isWhitespace, styleContentEnd } from "./markup";
 import type { TemplateParserState } from "./state";
 import type { AST } from "./types/svelte-ast";
 
+// compat: svelte takes either sign on `a` or on a lone integer, and `N`
+// for `n`.
 const REGEX_NTH_OF =
-  /(even|odd|\+?(\d+|\d*n(\s*[+-]\s*\d+)?)|-\d*n(\s*\+\s*\d+))((?=\s*[,)])|\s+of(\s+|(?=[.#[*:&])))/y;
+  /(even|odd|[+-]?(\d+|\d*[nN](\s*[+-]\s*\d+)?))((?=\s*[,)])|\s+of(\s+|(?=[.#[*:&])))/y;
 const REGEX_PERCENTAGE = /\d+(\.\d+)?%/y;
 const REGEX_UNICODE_SEQUENCE = /\\[0-9a-fA-F]{1,6}(\r\n|\s)?/y;
 const REGEX_CLOSING_STYLE_TAG_END = /\s*>/y;
@@ -559,14 +561,16 @@ function endsWithUrl(
   segmentStart: number,
   end: number,
 ): boolean {
+  // `url`, in any case: `URL(` takes a URL too.
   if (end - segmentStart >= 3) {
     return (
-      source.charCodeAt(end - 3) === 117 &&
-      source.charCodeAt(end - 2) === 114 &&
-      source.charCodeAt(end - 1) === 108
+      (source.charCodeAt(end - 3) | 32) === 117 &&
+      (source.charCodeAt(end - 2) | 32) === 114 &&
+      (source.charCodeAt(end - 1) | 32) === 108
     );
   }
-  return (value + source.slice(segmentStart, end)).endsWith("url");
+  const text = value + source.slice(segmentStart, end);
+  return text.slice(-3).toLowerCase() === "url";
 }
 
 function readAttributeValue(state: TemplateParserState): string {
