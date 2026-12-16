@@ -7,7 +7,8 @@ const WINDOWS_1252 = [
 const REGEX_ENTITY_SEPARATOR = /[:!]/;
 
 export interface EntityNames {
-  table: Map<string, number>;
+  /** A name's code point, or its text when it has several. */
+  table: Map<string, number | string>;
   longest: number;
 }
 
@@ -20,7 +21,7 @@ export function lazyEntityNames(encoded: string): () => EntityNames {
 }
 
 function decodeEntityNames(encoded: string): EntityNames {
-  const table = new Map<string, number>();
+  const table = new Map<string, number | string>();
   let longest = 0;
   let name = "";
   for (const entry of encoded.split(" ")) {
@@ -28,7 +29,13 @@ function decodeEntityNames(encoded: string): EntityNames {
     name =
       name.slice(0, Number.parseInt(entry.charAt(0), 36)) +
       entry.slice(1, separator);
-    const code = Number.parseInt(entry.slice(separator + 1), 36);
+    const value = entry.slice(separator + 1);
+    // compat: svelte skips `validateCode` for several code points.
+    const code = value.includes(".")
+      ? String.fromCodePoint(
+          ...value.split(".").map((part) => Number.parseInt(part, 36)),
+        )
+      : Number.parseInt(value, 36);
     table.set(`${name};`, code);
     if (entry[separator] === "!") table.set(name, code);
     longest = Math.max(longest, name.length + 1);
@@ -47,13 +54,15 @@ const isAlphanumeric = (code: number) =>
   isDigit(code) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
 let referenceEnd = 0;
+// invariant: not 0, since `&#0;` is a reference, for U+FFFD.
+const NONE = -1;
 
 function readReference(
   html: string,
   start: number,
   inAttribute: boolean,
   entityNames: () => EntityNames,
-) {
+): number | string {
   if (html.charCodeAt(start) === 35) {
     const hex = (html.charCodeAt(start + 1) | 32) === 120;
     const digitsStart = start + (hex ? 2 : 1);
@@ -64,7 +73,7 @@ function readReference(
     ) {
       end++;
     }
-    if (end === digitsStart) return 0;
+    if (end === digitsStart) return NONE;
     referenceEnd = html.charCodeAt(end) === 59 ? end + 1 : end;
     return Number.parseInt(html.slice(digitsStart, end), hex ? 16 : 10);
   }
@@ -91,18 +100,18 @@ function readReference(
     referenceEnd = end;
     return code;
   }
-  return 0;
+  return NONE;
 }
 
 function validateCode(code: number, inAttribute: boolean): number {
   if (code === 10 && !inAttribute) return 32;
+  // NUL, a surrogate half and past U+10FFFF are U+FFFD, as HTML has it.
+  if (code === 0) return 0xfffd;
   if (code < 128) return code;
   if (code <= 159) return WINDOWS_1252[code - 128] ?? code;
-  if (code >= 55296 && code <= 57343) return 0;
-  if (code <= 196607) return code;
-  if ((code >= 917504 && code <= 917631) || (code >= 917760 && code <= 917999))
-    return code;
-  return 0;
+  if (code >= 55296 && code <= 57343) return 0xfffd;
+  if (code <= 0x10ffff) return code;
+  return 0xfffd;
 }
 
 export function decodeCharacterReferences(
@@ -117,13 +126,15 @@ export function decodeCharacterReferences(
   let copied = 0;
   while (amp !== -1) {
     const code = readReference(html, amp + 1, inAttribute, entityNames);
-    if (code) {
+    if (code !== NONE) {
       out +=
         html.slice(copied, amp) +
-        String.fromCodePoint(validateCode(code, inAttribute));
+        (typeof code === "string"
+          ? code
+          : String.fromCodePoint(validateCode(code, inAttribute)));
       copied = referenceEnd;
     }
-    amp = html.indexOf("&", code ? copied : amp + 1);
+    amp = html.indexOf("&", code === NONE ? amp + 1 : copied);
   }
   return out + html.slice(copied);
 }
