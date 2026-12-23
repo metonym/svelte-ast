@@ -362,38 +362,46 @@ function readTopLevelBlock(
   attributes: AST.Attribute[],
 ): void {
   state.eat(">", true);
-  const comment = commentBefore(state.root.fragment.nodes, start);
+  const comments = commentsBefore(state.root.fragment.nodes, start);
 
   if (element.name === "style") {
     const css = readStyle(state, start, attributes);
-    css.content.comment = comment;
+    css.content.comment = comments.at(-1) ?? null;
     if (state.root.css) style_duplicate(start);
     state.root.css = css;
     return;
   }
 
   const script = readScript(state, start, attributes);
-  if (comment && state.comments) {
-    script.content.leadingComments = [{ type: "Line", value: comment.data }];
+  if (comments.length > 0 && state.comments) {
+    script.content.leadingComments = comments.map(({ data, start, end }) => ({
+      type: "Line",
+      value: data,
+      start,
+      end,
+    }));
   }
   const slot = script.context === "module" ? "module" : "instance";
   if (state.root[slot]) script_duplicate(start);
   state.root[slot] = script;
 }
 
-function commentBefore(
+// invariant: a gap between two nodes is another `<script>` or `<style>`,
+// which ends the comments before a tag.
+function commentsBefore(
   nodes: AST.Fragment["nodes"],
   start: number,
-): AST.Comment | null {
-  const last = nodes.length - 1;
-  if (last < 0 || nodes[last]?.end !== start) return null;
-  for (let i = last; i >= 0; i--) {
+): AST.Comment[] {
+  const comments: AST.Comment[] = [];
+  let next = start;
+  for (let i = nodes.length - 1; i >= 0; i--) {
     const node = nodes[i];
-    if (!node) return null;
-    if (node.type === "Comment") return node;
-    if (node.type !== "Text" || node.data.trim()) return null;
+    if (!node || node.end !== next) break;
+    next = node.start;
+    if (node.type === "Comment") comments.unshift(node);
+    else if (node.type !== "Text" || node.data.trim()) break;
   }
-  return null;
+  return comments;
 }
 
 const isThisAttribute = (node: AttributeLike): node is AST.Attribute =>

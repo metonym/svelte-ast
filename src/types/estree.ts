@@ -115,17 +115,16 @@ export interface ProgramBodyMap {
 
 export type ProgramBody = ProgramBodyMap[keyof ProgramBodyMap];
 
-export interface Program extends Omit<BaseNode, "leadingComments"> {
+export interface Program extends BaseNode {
   type: "Program";
   sourceType: "script" | "module";
   body: ProgramBody[];
   comments?: Comment[] | undefined;
   /**
-   * In a component's `<script>`, an HTML comment right before the tag
-   * becomes `{ type: "Line", value }`, without offsets, as in svelte.
+   * In a component's `<script>`, the HTML comments right before the tag come
+   * first, each a `Line` with the offsets of its `<!-- -->`, as in svelte.
    */
-  leadingComments?:
-    Array<Comment | { type: "Line"; value: string }> | undefined;
+  leadingComments?: Comment[] | undefined;
 }
 
 export interface Directive extends BaseNode {

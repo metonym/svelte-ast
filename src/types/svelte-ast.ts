@@ -1,4 +1,4 @@
-// Generated from svelte 5.61.1's types (MIT). Do not edit.
+// Generated from svelte 5.63.0's types (MIT). Do not edit.
 import type {
   ArrayExpression,
   ArrowFunctionExpression,
