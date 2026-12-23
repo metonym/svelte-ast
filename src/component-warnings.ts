@@ -1,9 +1,8 @@
 // The warnings svelte gives for a component's `<script>` tags,
 // `<svelte:options>` and what its parser saw, from svelte 5's
-// phases/1-parse and phases/2-analyze/index.js. svelte gives each one
-// outside its walk of the markup, so no `svelte-ignore` comment silences
-// it. svelte is MIT licensed.
+// phases/1-parse and phases/2-analyze/index.js. svelte is MIT licensed.
 import { parseWarnings } from "./parse-warnings";
+import { commentsBefore, ignoreCodes } from "./svelte-ignore";
 import type { AST } from "./types/svelte-ast";
 
 interface Span {
@@ -55,11 +54,15 @@ export function componentWarnings(
     }
   }
 
-  if (runes && ast.module) {
+  if (ast.module) {
     const context = ast.module.attributes.find(
       (attribute) => attribute.name === "context",
     );
-    if (context) {
+    const ignored = (ast.module.content.leadingComments ?? []).some(
+      ({ value }) =>
+        ignoreCodes(value, runes).includes("script_context_deprecated"),
+    );
+    if (context && !ignored) {
       report(
         context,
         "script_context_deprecated",
@@ -68,23 +71,36 @@ export function componentWarnings(
     }
   }
 
-  for (const attribute of ast.options?.attributes ?? []) {
-    if (attribute.name === "accessors" && runes) {
-      report(
+  if (!ast.options) return;
+  const { attributes, start } = ast.options;
+  const { nodes } = ast.fragment;
+  const ignores = new Set(
+    commentsBefore(
+      nodes,
+      nodes.findIndex((node) => node.end === start),
+      start,
+    ).flatMap(({ data }) => ignoreCodes(data, runes)),
+  );
+  const reportOption = (node: Span, code: string, message: string) => {
+    if (!ignores.has(code)) report(node, code, message);
+  };
+  for (const attribute of attributes) {
+    if (attribute.name === "accessors") {
+      reportOption(
         attribute,
         "options_deprecated_accessors",
         "The `accessors` option has been deprecated. It will have no effect in runes mode",
       );
     }
     if (attribute.name === "customElement" && !customElement) {
-      report(
+      reportOption(
         attribute,
         "options_missing_custom_element",
         "The `customElement` option is used when generating a custom element. Did you forget the `customElement: true` compile option?",
       );
     }
-    if (attribute.name === "immutable" && runes) {
-      report(
+    if (attribute.name === "immutable") {
+      reportOption(
         attribute,
         "options_deprecated_immutable",
         "The `immutable` option has been deprecated. It will have no effect in runes mode",

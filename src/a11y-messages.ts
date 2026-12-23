@@ -1,4 +1,4 @@
-// Generated from svelte 5.61.1's warnings.js. Do not edit.
+// Generated from svelte 5.63.0's warnings.js. Do not edit.
 
 export function a11y_accesskey(): string {
   return "Avoid using accesskey\nhttps://svelte.dev/e/a11y_accesskey";
@@ -18,6 +18,10 @@ export function a11y_autocomplete_valid(value: string, type: string): string {
 
 export function a11y_autofocus(): string {
   return "Avoid using autofocus\nhttps://svelte.dev/e/a11y_autofocus";
+}
+
+export function a11y_autoplay(name: string): string {
+  return `\`<${name}>\` elements should not autoplay unless muted\nhttps://svelte.dev/e/a11y_autoplay`;
 }
 
 export function a11y_click_events_have_key_events(element: string): string {
@@ -206,22 +210,11 @@ export function a11y_role_supports_aria_props_implicit(
 
 export function a11y_unknown_aria_attribute(
   attribute: string,
-  suggestion?: string | undefined | null,
+  suggestion?: string,
 ): string {
-  return `${
-    suggestion
-      ? `Unknown aria attribute 'aria-${attribute}'. Did you mean '${suggestion}'?`
-      : `Unknown aria attribute 'aria-${attribute}'`
-  }\nhttps://svelte.dev/e/a11y_unknown_aria_attribute`;
+  return `${suggestion !== undefined ? `Unknown aria attribute 'aria-${attribute}'. Did you mean '${suggestion}'?` : `Unknown aria attribute 'aria-${attribute}'`}\nhttps://svelte.dev/e/a11y_unknown_aria_attribute`;
 }
 
-export function a11y_unknown_role(
-  role: string,
-  suggestion?: string | undefined | null,
-): string {
-  return `${
-    suggestion
-      ? `Unknown role '${role}'. Did you mean '${suggestion}'?`
-      : `Unknown role '${role}'`
-  }\nhttps://svelte.dev/e/a11y_unknown_role`;
+export function a11y_unknown_role(role: string, suggestion?: string): string {
+  return `${suggestion !== undefined ? `Unknown role '${role}'. Did you mean '${suggestion}'?` : `Unknown role '${role}'`}\nhttps://svelte.dev/e/a11y_unknown_role`;
 }

@@ -59,7 +59,7 @@ TypeScript definitions and documentation for Svelte components, uses it.
 | [`isReference`](#isreferencenode-parent--boolean), [`extractIdentifiers`](#extractidentifierspattern--identifier) | Which identifiers are references, and which ones a pattern declares | `svelte-ast`, `svelte-ast/walk` |
 | [`analyzeScopes`](#analyzescopesast-options--scopes) | Which declaration each name refers to, and every read and write of it | `svelte-ast`, `svelte-ast/scope` |
 | [`a11yWarnings`](#a11ywarningsast-options--a11ywarning) | svelte's accessibility warnings, without compiling | `svelte-ast/a11y` |
-| [`compilerWarnings`](#compilerwarningsast-options--compilerwarning) | svelte's other warnings, without compiling: unused CSS selectors, empty blocks, attribute and naming mistakes, bidirectional text, nested classes, state read outside a closure, unused props, and runes-mode deprecations | `svelte-ast/warnings` |
+| [`compilerWarnings`](#compilerwarningsast-options--compilerwarning) | svelte's other warnings, without compiling: unused CSS selectors, empty blocks, attribute and naming mistakes, bidirectional text, nested classes, state read outside a closure, unused props, and deprecations | `svelte-ast/warnings` |
 | [`createLocator`, `locate`](#createlocatorsource--offset--position) | Lines and columns for the nodes you report, without parsing with `loc` | `svelte-ast`, `svelte-ast/walk` |
 
 ## Migrating from svelte/compiler
@@ -170,7 +170,7 @@ Keeping ten parses of the corpus alive retains 147 MB with svelte-ast,
 | `loc` | `false` | Add `loc` (line and column) to script and expression nodes, and `name_loc` to elements, attributes and directives, as svelte does. They cost time and memory, and most tools only need `start`/`end`. |
 | `css` | `true` | Parse `<style>` into rules and selectors. With `false`, `css` keeps its `start`, `end` and `content`, but `children` and `comments` are empty and CSS syntax errors aren't reported. It also keeps `<style lang="scss">` from failing to parse as CSS. |
 | `script` | `true` | Parse each `<script>`. With `false`, `instance` and `module` keep their attributes, `start` and `end`, and `content` is a `Program` with an empty `body`; their comments aren't collected and their syntax errors aren't reported. Expressions in the markup are still parsed. For a pass that only reads the markup; 3.4× faster on the benchmark corpus. |
-| `comments` | `true` | Collect JavaScript comments, in scripts, expressions and tags. With `false`, `comments` is empty and no node has `leadingComments` or `trailingComments`, including the HTML comment before a `<script>` that svelte copies into its `content.leadingComments`. HTML and CSS comments are kept. 3 to 6% faster, and 8% less memory. |
+| `comments` | `true` | Collect JavaScript comments, in scripts, expressions and tags. With `false`, `comments` is empty and no node has `leadingComments` or `trailingComments`, including the HTML comments before a `<script>` that svelte copies into its `content.leadingComments`. HTML and CSS comments are kept. 3 to 6% faster, and 8% less memory. |
 
 With `loc: true`, the result equals svelte's.
 With the defaults, it's svelte's without `loc` and `name_loc`.
@@ -1094,13 +1094,18 @@ It gives:
 | `attribute_avoid_is`, `attribute_invalid_property_name`, `attribute_illegal_colon` | The `is` attribute, React's `className` and `htmlFor`, and a colon in an attribute name that isn't `xmlns:` or `xlink:` |
 | `bind_invalid_each_rest` | `bind:` to a name from the rest of an `{#each}` pattern, such as `...rest` |
 | `attribute_quoted` | In runes mode, `prop="{value}"` on a component or custom element |
-| `event_directive_deprecated`, `slot_element_deprecated`, `svelte_component_deprecated`, `svelte_self_deprecated` | In runes mode, `on:`, `<slot>`, `<svelte:component>` and `<svelte:self>` |
+| `event_directive_deprecated`, `action_deprecated`, `class_directive_deprecated`, `let_directive_deprecated` | `on:`, `use:`, and an element's first `class:` and first `let:` |
+| `slot_element_deprecated`, `slot_attribute_deprecated`, `slots_deprecated`, `svelte_fragment_deprecated` | `<slot>`, `slot="x"` on a component's child, `$$slots` and `<svelte:fragment>` |
+| `svelte_component_deprecated`, `svelte_self_deprecated`, `debug_tag_deprecated` | `<svelte:component>`, `<svelte:self>` and `{@debug}` |
+| `const_tag_deprecated` | In runes mode, `{@const}` |
+| `await_block_deprecated` | With the `async` option, `{#await}` |
+| `legacy_mode_deprecated` | In legacy mode, the first thing that needs it: `runes={false}`, `$:`, an `export let`, `$$props`, a write to an `{#each}` item, or a variable the markup reads and something reassigns |
 | `node_invalid_placement_ssr` | An element the browser would move out of its parent, such as a `<div>` in a `<p>`, with a block between them. Without the block, svelte fails the build |
 | `element_implicitly_closed` | A tag closes an open element, such as the second `<li>` in `<li>a<li>b` |
 | `svelte_element_invalid_this` | `<svelte:element this="div">`, with a string for `this` |
 | `script_unknown_attribute` | A `<script>` attribute other than `context`, `generics`, `lang` and `module` |
-| `script_context_deprecated` | In runes mode, `<script context="module">` |
-| `options_deprecated_accessors`, `options_deprecated_immutable` | In runes mode, `accessors` and `immutable` in `<svelte:options>` |
+| `script_context_deprecated` | `<script context="module">` |
+| `options_deprecated_accessors`, `options_deprecated_immutable` | `accessors` and `immutable` in `<svelte:options>` |
 | `options_missing_custom_element` | `customElement` in `<svelte:options>` without the `customElement` option |
 | `bidirectional_control_characters` | A string, template or text holds a character that changes the direction of the text, such as U+202E |
 | `perf_avoid_inline_class`, `perf_avoid_nested_class` | `new class {}` outside the module script's top level, and a class declared in a function, a `$:` statement or the markup |
@@ -1125,7 +1130,10 @@ Its options:
 - `customElement`: svelte's `customElement` option.
   `<svelte:options customElement>` counts without it,
   except for `options_missing_custom_element`.
-  A custom element gets no `slot_element_deprecated`.
+  A custom element gets no `slot_element_deprecated`
+  or `slots_deprecated`.
+- `async`: svelte's `experimental.async` option.
+  It only adds `await_block_deprecated`.
 - `runes`: as
   for [`a11yWarnings`](#a11ywarningsast-options--a11ywarning).
 
@@ -1145,9 +1153,9 @@ svelte gives some warnings as it parses:
 `element_implicitly_closed` and `svelte_element_invalid_this`.
 `parse` records them with the AST it returns, so pass that AST:
 a copy, or an AST from svelte's `parse`, gets neither.
-svelte gives these and the `script_…`,
-`options_…` and `store_rune_conflict` warnings outside its walk of the
-markup, so a `svelte-ignore` comment silences none of them.
+svelte gives these, `script_unknown_attribute` and `store_rune_conflict`
+outside its walk of the component, so a `svelte-ignore` comment silences
+none of them.
 For `non_reactive_update` and `export_let_unused`,
 only a comment before the declaration counts.
 

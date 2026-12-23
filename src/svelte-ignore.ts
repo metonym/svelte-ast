@@ -1,6 +1,7 @@
 // svelte's reading of `svelte-ignore` comments, from its
 // utils/extract_svelte_ignore.js. svelte is MIT licensed.
 
+import type { AST } from "./types/svelte-ast";
 import { REPLACEMENTS, SVELTE_CODES } from "./warning-codes";
 
 const SVELTE_IGNORE = /^\s*svelte-ignore\s/;
@@ -17,6 +18,31 @@ export function renamedCode(code: string): string {
 /** Whether `code` is one a `svelte-ignore` comment can name. */
 export function isSvelteCode(code: string): boolean {
   return CODES.has(code);
+}
+
+// compat: `start`, for the root fragment, is where what follows
+// `nodes[index]` begins, since a gap there is a `<script>`, `<style>` or
+// `<svelte:options>`, which ends the comments that count. `blank`: whether
+// text that isn't whitespace ends them too.
+export function commentsBefore(
+  nodes: readonly Exclude<AST.SvelteNode, AST.Fragment>[],
+  index: number,
+  start?: number,
+  blank = false,
+): AST.Comment[] {
+  const comments: AST.Comment[] = [];
+  let next = start;
+  for (let i = index; i >= 0; i--) {
+    const node = nodes[i];
+    if (!node) break;
+    if (next !== undefined) {
+      if (node.end !== next) break;
+      next = node.start;
+    }
+    if (node.type === "Comment") comments.push(node);
+    else if (node.type !== "Text" || (blank && node.data.trim())) break;
+  }
+  return comments;
 }
 
 /**

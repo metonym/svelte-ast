@@ -5,14 +5,23 @@
 // gives the rest as it walks. svelte is MIT licensed.
 
 import { extractIdentifiers } from "./extract-identifiers";
+import { SvelteAstError } from "./nodes";
 import { RUNE_NAMES, RUNES } from "./rune-names";
-import type { Binding, Reference, Scope, Scopes } from "./scope";
+import {
+  analyzeScopes,
+  type Binding,
+  type Reference,
+  type Scope,
+  type Scopes,
+} from "./scope";
 import { skipTypeWrappers } from "./skip-type-wrappers";
 import type {
   Expression,
+  ForOfStatement,
   Identifier,
   MaybeNamedClassDeclaration,
   MaybeNamedFunctionDeclaration,
+  VariableDeclarator,
 } from "./types/estree";
 import type { AST } from "./types/svelte-ast";
 import { valueVisitorKeys, walk } from "./walk";
@@ -38,6 +47,9 @@ const NO_IGNORES: ReadonlySet<string> = new Set();
 // The runes, without `$`, that a local binding can turn into a
 // store subscription.
 const RUNE_STORE = /\$(?:state|derived|props|bindable|effect|inspect|host)\b/;
+// A class's `static {}`, whose bindings are one function deeper than
+// its reads.
+const STATIC_BLOCK = /\bstatic\s*\{/;
 const LEGACY_PROP = /\bexport\b/;
 const LABEL = /\$\s*:/;
 const RUNE_DECLARATION = /\$(?:state|derived|props)\b/;
@@ -79,6 +91,13 @@ export function mayHaveScopeWarnings(
   }
   const gate = new Gate(ast, source);
   return gate.storeRuneConflict() || gate.nonReactiveUpdate() || gate.state();
+}
+
+export function mayHaveLegacyState(ast: AST.Root, source: string): boolean {
+  return (
+    (ast.instance !== null || ast.module !== null) &&
+    new Gate(ast, source).nonReactiveUpdate(true)
+  );
 }
 
 const RUNE_BASES = new Set([...RUNE_NAMES].map((rune) => rune.slice(1)));
@@ -255,9 +274,9 @@ class Gate {
 
   /**
    * non_reactive_update: a top-level binding no rune declares, which the
-   * markup names and something may reassign.
+   * markup names and something may reassign. `stores`: `$name` counts too.
    */
-  nonReactiveUpdate(): boolean {
+  nonReactiveUpdate(stores = false): boolean {
     for (const [name, declaration] of this.declarations()) {
       if (
         declaration.type === "ImportDeclaration" ||
@@ -266,7 +285,13 @@ class Gate {
       ) {
         continue;
       }
-      if (this.mayBeWritten(name) && hasWord(this.markup(), name)) return true;
+      if (
+        this.mayBeWritten(name) &&
+        (hasWord(this.markup(), name) ||
+          (stores && hasWord(this.markup(), `$${name}`)))
+      ) {
+        return true;
+      }
     }
     return false;
   }
@@ -280,6 +305,7 @@ class Gate {
       return true;
     }
     if (!RUNE_DECLARATION.test(this.source)) return false;
+    if (STATIC_BLOCK.test(this.source)) return true;
     return this.scan().reads.some(
       ({ name, ifWritten }) => !ifWritten || this.mayBeWritten(name),
     );
@@ -320,6 +346,27 @@ function scanScript(program: Node, scan: Scan): void {
   const declare = (pattern: Parameters<typeof extractIdentifiers>[0]) => {
     for (const id of extractIdentifiers(pattern)) declared.add(id);
   };
+  // svelte gives the binding its rune's kind as its walk reaches the
+  // declarator, before its pattern and initializer.
+  const declareRune = (node: VariableDeclarator) => {
+    const rune = staticRune(node.init);
+    if (rune === null || !STATE_RUNES.has(rune)) return;
+    let ifWritten = false;
+    if (rune === "$state" || rune === "$state.deep") {
+      const init = unwrap(node.init);
+      const [first, ...rest] =
+        init?.type === "CallExpression" ? init.arguments : [];
+      ifWritten =
+        first === undefined ||
+        rest.length > 0 ||
+        first.type === "SpreadElement" ||
+        (mayProxy(first) && unwrap(first).type !== "Identifier");
+    }
+    const frame = frames.at(-1);
+    for (const id of extractIdentifiers(node.id)) {
+      frame?.set(id.name, ifWritten);
+    }
+  };
   walk(
     program,
     {
@@ -344,6 +391,7 @@ function scanScript(program: Node, scan: Scan): void {
             return;
           case "VariableDeclarator":
             declare(node.id);
+            declareRune(node);
             return;
           case "AssignmentExpression":
             if (node.left.type !== "MemberExpression") {
@@ -364,7 +412,7 @@ function scanScript(program: Node, scan: Scan): void {
           }
           case "CallExpression": {
             const rune = staticRune(node);
-            if (rune === "$derived" || rune === "$derived.by") {
+            if (rune?.startsWith("$derived")) {
               frames.push(new Map());
               opened.add(node);
             }
@@ -408,26 +456,6 @@ function scanScript(program: Node, scan: Scan): void {
       },
       leave(node) {
         if (opened.has(node)) frames.pop();
-        if (node.type !== "VariableDeclarator") return;
-        // svelte gives the binding its rune's kind as its walk reaches
-        // the declarator.
-        const rune = staticRune(node.init);
-        if (rune === null || !STATE_RUNES.has(rune)) return;
-        let ifWritten = false;
-        if (rune === "$state") {
-          const init = unwrap(node.init);
-          const [first, ...rest] =
-            init?.type === "CallExpression" ? init.arguments : [];
-          ifWritten =
-            first === undefined ||
-            rest.length > 0 ||
-            first.type === "SpreadElement" ||
-            (mayProxy(first) && unwrap(first).type !== "Identifier");
-        }
-        const frame = frames.at(-1);
-        for (const id of extractIdentifiers(node.id)) {
-          frame?.set(id.name, ifWritten);
-        }
       },
     },
     valueVisitorKeys,
@@ -514,8 +542,10 @@ const FUNCTION_TYPES = new Set([
 const STATE_RUNES = new Set([
   "$state",
   "$state.raw",
+  "$state.deep",
   "$derived",
   "$derived.by",
+  "$derived.deep",
   "$props",
 ]);
 
@@ -536,6 +566,7 @@ export function needsScriptWalk(
     return true;
   if (!runes) return LABEL.test(source);
   if (customElement && source.includes("$props")) return true;
+  if (STATIC_BLOCK.test(source)) return true;
   const scripts: Span[] = [];
   if (ast.module) scripts.push(ast.module);
   if (ast.instance) scripts.push(ast.instance);
@@ -551,7 +582,7 @@ export function needsScriptWalk(
       binding === null ||
       reference.store ||
       reference.type ||
-      !reference.reads ||
+      (!reference.reads && parent.type === "AssignmentExpression") ||
       parent.type === "UpdateExpression"
     ) {
       continue;
@@ -559,7 +590,8 @@ export function needsScriptWalk(
     const kind = facts.staticKind(binding);
     if (
       kind === null ||
-      (kind === "$state" && !facts.mayBeStatic(binding, exported))
+      ((kind === "$state" || kind === "$state.deep") &&
+        !facts.mayBeStatic(binding, exported))
     ) {
       continue;
     }
@@ -583,7 +615,9 @@ export function needsScriptWalk(
     const { binding } = reference;
     if (binding === null) continue;
     const kind = facts.staticKind(binding);
-    if (kind !== "$derived" && kind !== "$props") continue;
+    if (kind !== "$derived" && kind !== "$derived.deep" && kind !== "$props") {
+      continue;
+    }
     const declaration = binding.declaration;
     if (declaration.type !== "VariableDeclarator") continue;
     const span = kind === "$props" ? declaration.id : declaration.init;
@@ -626,8 +660,18 @@ export interface ScopesInternal extends Scopes {
   names(): Set<string>;
 }
 
-export const isScopesInternal = (scopes: Scopes): scopes is ScopesInternal =>
+const isScopesInternal = (scopes: Scopes): scopes is ScopesInternal =>
   "allReferences" in scopes && "allDeclared" in scopes && "names" in scopes;
+
+// invariant: analyzeScopes returns its analysis, which has the internals.
+export function internalScopes(ast: AST.Root): ScopesInternal {
+  const scopes = analyzeScopes(ast);
+  if (isScopesInternal(scopes)) return scopes;
+  throw new SvelteAstError(
+    "SA_INTERNAL",
+    "svelte-ast: the scope analysis has no internals",
+  );
+}
 
 /**
  * What svelte's analyzer learns of the bindings as it walks, which its
@@ -661,8 +705,8 @@ export class ScopeFacts {
   /**
    * svelte's `binding.reassigned`: an assignment, `++`, `--` or `bind:`
    * targets it, or `export { x }` in runes mode's instance names it. Not
-   * `for (x of y)`. A pattern in `for ([x] of y)` counts, which
-   * svelte's doesn't.
+   * `for (x of y)`, but `for await` outside a function counts. A pattern in
+   * `for ([x] of y)` counts, which svelte's doesn't.
    */
   reassigned(binding: Binding): boolean {
     if (this.exported.has(binding)) return true;
@@ -673,7 +717,8 @@ export class ScopeFacts {
           reference.writes &&
           !reference.store &&
           !(
-            (reference.parent.type === "ForOfStatement" ||
+            ((reference.parent.type === "ForOfStatement" &&
+              !this.awaits(reference.parent)) ||
               reference.parent.type === "ForInStatement") &&
             reference.parent.left === reference.node
           ),
@@ -681,6 +726,17 @@ export class ScopeFacts {
       this.updated.set(binding, reassigned);
     }
     return reassigned;
+  }
+
+  private awaits(loop: ForOfStatement): boolean {
+    if (!loop.await) return false;
+    const { instance } = this.scopes;
+    let scope: Scope | null = this.scopes.scopeOf(loop);
+    while (scope !== null && scope !== instance) {
+      if (FUNCTION_TYPES.has(scope.node?.type ?? "")) return false;
+      scope = scope.parent;
+    }
+    return scope === instance;
   }
 
   /**
@@ -881,13 +937,22 @@ export class ScopeFacts {
  * makes it a store subscription. svelte gives it before its walk, so no
  * `svelte-ignore` silences it.
  */
-export function storeRuneConflicts(facts: ScopeFacts, warn: Warn): void {
+export function storeRuneConflicts(
+  ast: AST.Root,
+  facts: ScopeFacts,
+  warn: Warn,
+): void {
   for (const rune of RUNE_NAMES) {
     const name = rune.slice(1);
     const binding = facts.scopes.instance.get(name);
     if (binding === null) continue;
     for (const reference of binding.references) {
-      if (reference.store && reference.parent.type === "CallExpression") {
+      if (
+        reference.store &&
+        reference.parent.type === "CallExpression" &&
+        // In the module script it's the rune.
+        !(ast.module && contains(ast.module, reference.node))
+      ) {
         warn(
           reference.node,
           "store_rune_conflict",
@@ -898,7 +963,7 @@ export function storeRuneConflicts(facts: ScopeFacts, warn: Warn): void {
   }
 }
 
-function contains(outer: Span, inner: Span): boolean {
+export function contains(outer: Span, inner: Span): boolean {
   return outer.start <= inner.start && inner.end <= outer.end;
 }
 
@@ -965,7 +1030,6 @@ export function nonReactiveUpdates(
       if (references.length === 0 || !facts.reassigned(binding)) continue;
       spans ??= markupSpans(ast.fragment);
       inner: for (const reference of references) {
-        // The markup's ancestors, the outermost first.
         let bindThis: Span | null = null;
         for (const span of spans.bindThis) {
           if (contains(span, reference.node)) bindThis = span;

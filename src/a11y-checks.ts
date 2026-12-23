@@ -44,6 +44,7 @@ import {
   a11y_aria_attributes,
   a11y_autocomplete_valid,
   a11y_autofocus,
+  a11y_autoplay,
   a11y_click_events_have_key_events,
   a11y_consider_explicit_label,
   a11y_distracting_elements,
@@ -82,6 +83,7 @@ import {
   a11y_unknown_role,
 } from "./a11y-messages";
 import type { ElementVisitor } from "./markup-walk";
+import type { ReadStatic } from "./static-value";
 import type { AST } from "./types/svelte-ast";
 import { forEachChild, markupVisitorKeys } from "./walk";
 
@@ -220,13 +222,46 @@ const CONTENT_EDITABLE_BINDINGS = ["textContent", "innerHTML", "innerText"];
  * The a11y checks as the markup walk's element visitor, each warning not
  * ignored where it's found added to `warnings`.
  */
-export function a11yChecks(warnings: A11yWarning[]): ElementVisitor {
+export function a11yChecks(
+  warnings: A11yWarning[],
+  readStatic: ReadStatic,
+): ElementVisitor {
   return (node, ancestors, ignores) => {
-    checkElement(node, ancestors, (at, code, message) => {
+    checkElement(node, ancestors, readStatic, (at, code, message) => {
       if (!ignores.has(code))
         warnings.push({ code, message, start: at.start, end: at.end });
     });
   };
+}
+
+// Whether `autoplay` or `muted` may be on in the browser, since a value
+// svelte can't tell counts.
+function mediaAttribute(
+  node: Element,
+  name: "autoplay" | "muted",
+  readStatic: ReadStatic,
+): boolean {
+  return node.attributes.some((attribute) => {
+    if (attribute.type === "BindDirective") return attribute.name === name;
+    if (
+      attribute.type !== "Attribute" ||
+      attribute.name.toLowerCase() !== name
+    ) {
+      return false;
+    }
+    const { value } = attribute;
+    const tag = Array.isArray(value)
+      ? value.length === 1
+        ? value[0]
+        : undefined
+      : value;
+    if (tag !== true && tag?.type === "ExpressionTag") {
+      const known = readStatic(tag.expression);
+      return known === null || Boolean(known.value);
+    }
+    // svelte sets `muted` as a property, so `muted=""` is off.
+    return attribute.name !== "muted" || staticValue(attribute) !== "";
+  });
 }
 
 type Warn = (
@@ -238,6 +273,7 @@ type Warn = (
 function checkElement(
   node: Element,
   path: readonly AST.SvelteNode[],
+  readStatic: ReadStatic,
   warn: Warn,
 ): void {
   const attributeMap = new Map<string, AST.Attribute>();
@@ -295,7 +331,7 @@ function checkElement(
         warn(
           attribute,
           "a11y_unknown_aria_attribute",
-          a11y_unknown_aria_attribute(type, match),
+          a11y_unknown_aria_attribute(type, match ?? undefined),
         );
       }
       if (name === "aria-hidden" && HEADING_TAGS.test(node.name)) {
@@ -343,7 +379,7 @@ function checkElement(
             warn(
               attribute,
               "a11y_unknown_role",
-              a11y_unknown_role(currentRole, match),
+              a11y_unknown_role(currentRole, match ?? undefined),
             );
           }
           if (
@@ -697,22 +733,32 @@ function checkElement(
         );
       }
       break;
+    case "audio":
     case "video": {
+      if (
+        !hasSpread &&
+        mediaAttribute(node, "autoplay", readStatic) &&
+        !mediaAttribute(node, "muted", readStatic)
+      ) {
+        warn(node, "a11y_autoplay", a11y_autoplay(node.name));
+      }
+      if (node.name === "audio") break;
       const ariaHidden = attributeMap.get("aria-hidden");
       const hidden = ariaHidden && staticValue(ariaHidden);
       if (attributeMap.has("muted") || hidden === "true" || hasSpread) return;
       // A `<video>` without `src` could play a MediaStream.
       if (!attributeMap.has("src")) return;
-      const track = node.fragment.nodes.find(
-        (child): child is AST.RegularElement =>
-          child.type === "RegularElement" && child.name === "track",
-      );
-      const hasCaption = track?.attributes.some(
-        (a) =>
-          a.type === "SpreadAttribute" ||
-          (a.type === "Attribute" &&
-            a.name === "kind" &&
-            staticValue(a) === "captions"),
+      const hasCaption = node.fragment.nodes.some(
+        (child) =>
+          child.type === "RegularElement" &&
+          child.name === "track" &&
+          child.attributes.some(
+            (a) =>
+              a.type === "SpreadAttribute" ||
+              (a.type === "Attribute" &&
+                a.name === "kind" &&
+                String(staticValue(a)).toLowerCase() === "captions"),
+          ),
       );
       if (!hasCaption)
         warn(node, "a11y_media_has_caption", a11y_media_has_caption());

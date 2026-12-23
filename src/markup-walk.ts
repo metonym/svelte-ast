@@ -4,7 +4,7 @@
 // The template warnings and the a11y checks share it, so a caller that
 // wants both walks the markup once. svelte is MIT licensed.
 
-import { ignoreCodes } from "./svelte-ignore";
+import { commentsBefore, ignoreCodes } from "./svelte-ignore";
 import type { AST } from "./types/svelte-ast";
 
 type Node = AST.SvelteNode;
@@ -100,7 +100,8 @@ export class MarkupWalk {
     fragment: AST.Fragment,
     ignored: ReadonlySet<string>,
   ): void {
-    const nodes: readonly Node[] = fragment.nodes;
+    const { nodes } = fragment;
+    const root = this.trail.length === 0;
     this.trail.push(fragment);
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
@@ -109,25 +110,16 @@ export class MarkupWalk {
       let ignores = ignored;
       const previous = nodes[i - 1]?.type ?? "";
       if (previous === "Comment" || previous === "Text") {
-        const codes = this.ignoredBefore(nodes, i);
+        const codes = commentsBefore(
+          nodes,
+          i - 1,
+          root ? node.start : undefined,
+        ).flatMap(({ data }) => ignoreCodes(data, this.runes));
         if (codes.length > 0) ignores = new Set([...ignored, ...codes]);
       }
       this.visit(node, ignores);
     }
     this.trail.pop();
-  }
-
-  /** The codes the comments right before `nodes[index]` ignore. */
-  private ignoredBefore(nodes: readonly Node[], index: number): string[] {
-    const codes: string[] = [];
-    for (let i = index - 1; i >= 0; i--) {
-      const previous = nodes[i];
-      if (previous === undefined) break;
-      if (previous.type === "Comment")
-        codes.push(...ignoreCodes(previous.data, this.runes));
-      else if (previous.type !== "Text") break;
-    }
-    return codes;
   }
 
   private visit(node: Node, ignores: ReadonlySet<string>): void {
@@ -228,9 +220,6 @@ export class MarkupWalk {
       this.within(null, node.fragment, ignores);
       return;
     }
-    // svelte walks each slot's children, with the comments before them,
-    // as a fragment of its own, so the default slot's comments carry on
-    // past its children.
     let comments: AST.Fragment["nodes"] = [];
     const slots = new Map<string, AST.Fragment["nodes"]>([["default", []]]);
     for (const child of children) {
@@ -238,11 +227,17 @@ export class MarkupWalk {
         comments.push(child);
         continue;
       }
+      // Whitespace is the default slot's, but comments wait for the
+      // next child.
+      if (child.type === "Text" && child.data.trim() === "") {
+        slots.get("default")?.push(child);
+        continue;
+      }
       const slot = slotOf(child) ?? "default";
       const nodes = slots.get(slot);
       if (nodes === undefined) slots.set(slot, [...comments, child]);
       else nodes.push(...comments, child);
-      if (slot !== "default") comments = [];
+      comments = [];
     }
     for (const nodes of slots.values()) {
       this.within(null, { ...node.fragment, nodes }, ignores);

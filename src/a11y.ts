@@ -3,6 +3,8 @@
 // svelte-ast/warnings can run them in its own walk.
 import { a11yChecks, type A11yWarning } from "./a11y-checks";
 import { MarkupWalk } from "./markup-walk";
+import { internalScopes } from "./scope-warnings";
+import { staticReader } from "./static-value";
 import type { AST } from "./types/svelte-ast";
 
 export interface A11yOptions {
@@ -33,8 +35,10 @@ export function a11yWarnings(
   options: A11yOptions = {},
 ): A11yWarning[] {
   const warnings: A11yWarning[] = [];
-  new MarkupWalk(options.runes ?? false, {
-    element: a11yChecks(warnings),
+  const runes = options.runes ?? false;
+  const values = staticReader(ast, runes, () => internalScopes(ast));
+  new MarkupWalk(runes, {
+    element: a11yChecks(warnings, values),
   }).walk(ast);
   return warnings;
 }

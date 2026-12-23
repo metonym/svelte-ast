@@ -25,6 +25,7 @@ interface TemplateWarningsOptions {
   source: string;
   filename: string | undefined;
   customElement: boolean;
+  async: boolean;
   scopes: () => ScopesInternal;
 }
 
@@ -50,6 +51,7 @@ const REACT_ATTRIBUTES: ReadonlyMap<string, string> = new Map([
   ["className", "class"],
   ["htmlFor", "for"],
 ]);
+const PASSIVE_EVENTS = new Set(["touchstart", "touchmove"]);
 const NAMESPACE_PREFIX = /[a-zA-Z-]*:/g;
 const NOT_IDENTIFIER = /[^a-zA-Z0-9_$]/g;
 const LEADING_DIGIT = /^[0-9]/;
@@ -75,8 +77,9 @@ class TemplateWarnings extends MarkupWalk {
   private readonly report: Warn;
   // The names value imports declare, read from the scripts without scopes.
   private imports: Set<string> | undefined;
-  // How many `{#each}` blocks with a `...rest` in their context are open.
-  private restEaches = 0;
+  // The open `{#each}` blocks with a `...rest` in their context, and the
+  // codes ignored at each.
+  private readonly restEaches = new Map<Node, ReadonlySet<string>>();
 
   constructor(
     ast: AST.Root,
@@ -113,18 +116,16 @@ class TemplateWarnings extends MarkupWalk {
         this.directives(node, ignores);
         break;
       case "SvelteComponent":
-        if (this.runes) {
-          this.warn(
-            ignores,
-            node,
-            "svelte_component_deprecated",
-            "`<svelte:component>` is deprecated in runes mode — components are dynamic by default",
-          );
-        }
+        this.warn(
+          ignores,
+          node,
+          "svelte_component_deprecated",
+          "`<svelte:component>` is deprecated — components are dynamic by default in runes mode",
+        );
         this.component(node, ignores);
         break;
       case "SvelteSelf":
-        if (this.runes && !ignores.has("svelte_self_deprecated")) {
+        if (!ignores.has("svelte_self_deprecated")) {
           const [name, basename] = this.selfName();
           this.warn(
             ignores,
@@ -155,7 +156,10 @@ class TemplateWarnings extends MarkupWalk {
         this.directives(node, ignores);
         break;
       case "SlotElement":
-        if (this.runes && !this.options.customElement) {
+        if (this.options.customElement) {
+          // The slot is native, but its content goes to a component.
+          this.slotAttribute(node, ignores);
+        } else {
           this.warn(
             ignores,
             node,
@@ -174,6 +178,14 @@ class TemplateWarnings extends MarkupWalk {
         this.blockEmpty(node.fallback, ignores);
         break;
       case "AwaitBlock":
+        if (this.options.async) {
+          this.warn(
+            ignores,
+            node,
+            "await_block_deprecated",
+            "`{#await ...}` blocks are deprecated when `experimental.async` is enabled. Use `await` expressions instead",
+          );
+        }
         this.blockEmpty(node.pending, ignores);
         this.blockEmpty(node.then, ignores);
         this.blockEmpty(node.catch, ignores);
@@ -184,7 +196,31 @@ class TemplateWarnings extends MarkupWalk {
       case "SnippetBlock":
         this.blockEmpty(node.body, ignores);
         break;
+      case "ConstTag":
+        if (this.runes) {
+          this.warn(
+            ignores,
+            node,
+            "const_tag_deprecated",
+            "`{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`",
+          );
+        }
+        break;
+      case "DebugTag":
+        this.warn(
+          ignores,
+          node,
+          "debug_tag_deprecated",
+          "`{@debug ...}` is deprecated. Use `{$inspect(...)}` in runes mode instead",
+        );
+        break;
       case "SvelteFragment":
+        this.warn(
+          ignores,
+          node,
+          "svelte_fragment_deprecated",
+          "`<svelte:fragment>` is deprecated. Use a `{#snippet ...}` block instead",
+        );
         this.directives(node, ignores);
         break;
       case "TitleElement":
@@ -196,16 +232,14 @@ class TemplateWarnings extends MarkupWalk {
     super.visitNode(node, ignores);
   }
 
-  // `bind_invalid_each_rest` reads how many `{#each}` blocks with a
-  // `...rest` are open around the binding.
   protected override eachBody(
     node: AST.EachBlock,
     ignores: ReadonlySet<string>,
   ): void {
     const rest = node.context !== null && hasRest(node.context);
-    if (rest) this.restEaches++;
+    if (rest) this.restEaches.set(node, ignores);
     super.eachBody(node, ignores);
-    if (rest) this.restEaches--;
+    if (rest) this.restEaches.delete(node);
   }
 
   // --- elements ---
@@ -271,6 +305,7 @@ class TemplateWarnings extends MarkupWalk {
     node: AST.RegularElement | AST.SvelteElement,
     ignores: ReadonlySet<string>,
   ): void {
+    this.slotAttribute(node, ignores);
     for (const attribute of node.attributes) {
       if (attribute.type !== "Attribute") continue;
       const { name } = attribute;
@@ -443,23 +478,78 @@ class TemplateWarnings extends MarkupWalk {
     );
   }
 
-  /** The `bind:` and `on:` directives on an element, in order. */
+  /** An element's directives, in order. */
   private directives(node: Element, ignores: ReadonlySet<string>): void {
+    let hasClass = false;
+    let hasLet = false;
     for (const attribute of node.attributes) {
-      if (attribute.type === "BindDirective") {
-        this.bindEachRest(attribute, ignores);
-      } else if (
-        attribute.type === "OnDirective" &&
-        this.runes &&
-        (node.type === "RegularElement" || node.type === "SvelteElement")
-      ) {
-        this.warn(
-          ignores,
-          attribute,
-          "event_directive_deprecated",
-          `Using \`on:${attribute.name}\` to listen to the ${attribute.name} event is deprecated. Use the event attribute \`on${attribute.name}\` instead`,
-        );
+      // eslint-disable-next-line typescript/switch-exhaustiveness-check -- the other attributes have no such warning
+      switch (attribute.type) {
+        case "BindDirective":
+          this.bindEachRest(attribute);
+          break;
+        case "OnDirective":
+          this.warn(
+            ignores,
+            attribute,
+            "event_directive_deprecated",
+            eventMessage(attribute, isComponent(node)),
+          );
+          break;
+        case "UseDirective":
+          this.warn(
+            ignores,
+            attribute,
+            "action_deprecated",
+            "Actions (`use:`) are deprecated. Use attachments (`{@attach ...}`) instead",
+          );
+          break;
+        case "ClassDirective":
+          // One `class` attribute replaces them all.
+          if (!hasClass) {
+            this.warn(
+              ignores,
+              attribute,
+              "class_directive_deprecated",
+              "`class:` directives are deprecated. Use a `class` attribute with an object or array instead",
+            );
+          }
+          hasClass = true;
+          break;
+        case "LetDirective":
+          // One per slot; `<svelte:fragment>` has its own warning.
+          if (!hasLet && node.type !== "SvelteFragment") {
+            this.warn(
+              ignores,
+              attribute,
+              "let_directive_deprecated",
+              "`let:` directives are deprecated. Use snippet parameters instead",
+            );
+          }
+          hasLet = true;
+          break;
       }
+    }
+  }
+
+  /** slot_attribute_deprecated: `slot="x"` on a component's child. */
+  private slotAttribute(node: Element, ignores: ReadonlySet<string>): void {
+    const parent = this.path.at(-2);
+    if (
+      !parent ||
+      !isComponent(parent) ||
+      node.attributes.some(({ type }) => type === "LetDirective")
+    ) {
+      return;
+    }
+    for (const attribute of node.attributes) {
+      if (attribute.type !== "Attribute" || attribute.name !== "slot") continue;
+      this.warn(
+        ignores,
+        attribute,
+        "slot_attribute_deprecated",
+        "Using the `slot` attribute to pass content to a component is deprecated. Use a `{#snippet ...}` block instead",
+      );
     }
   }
 
@@ -467,11 +557,8 @@ class TemplateWarnings extends MarkupWalk {
    * `bind:value={rest.x}` where `rest` comes from `...rest` in an
    * `{#each}`'s context.
    */
-  private bindEachRest(
-    node: AST.BindDirective,
-    ignores: ReadonlySet<string>,
-  ): void {
-    if (this.restEaches === 0 || ignores.has("bind_invalid_each_rest")) return;
+  private bindEachRest(node: AST.BindDirective): void {
+    if (this.restEaches.size === 0) return;
     let left: AST.SvelteNode = skipTypeWrappers(node.expression);
     if (left.type === "SequenceExpression") return;
     while (left.type === "MemberExpression") {
@@ -488,7 +575,14 @@ class TemplateWarnings extends MarkupWalk {
       return;
     }
     const { context } = binding.declaration;
-    if (context === null || !insideRest(context, binding.node)) return;
+    const ignores = this.restEaches.get(binding.declaration);
+    if (
+      ignores === undefined ||
+      context === null ||
+      !insideRest(context, binding.node)
+    ) {
+      return;
+    }
     this.warn(
       ignores,
       binding.node,
@@ -504,6 +598,7 @@ class TemplateWarnings extends MarkupWalk {
     node: AST.Component | AST.SvelteComponent | AST.SvelteSelf,
     ignores: ReadonlySet<string>,
   ): void {
+    this.slotAttribute(node, ignores);
     for (const attribute of node.attributes) {
       if (attribute.type !== "Attribute") continue;
       if (this.runes) this.attributeQuoted(attribute, node, ignores);
@@ -570,6 +665,36 @@ class TemplateWarnings extends MarkupWalk {
     while (taken.has(name)) name = `${base}_${n++}`;
     return name;
   }
+}
+
+const isComponent = (node: Node): boolean =>
+  node.type === "Component" ||
+  node.type === "SvelteComponent" ||
+  node.type === "SvelteSelf";
+
+function eventMessage(node: AST.OnDirective, onComponent: boolean): string {
+  const { name, modifiers, expression } = node;
+  const listens = `Using \`on:${name}\` to listen to the ${name} event is deprecated. Use`;
+  const forwards = `Using \`on:${name}\` to forward events is deprecated.`;
+  const capture = modifiers.includes("capture");
+  const passive = modifiers.includes("passive");
+  if (
+    passive ||
+    modifiers.includes("nonpassive") ||
+    (PASSIVE_EVENTS.has(name) && modifiers.includes("preventDefault"))
+  ) {
+    const options = `{ passive: ${passive}${capture ? ", capture: true" : ""} }`;
+    return expression
+      ? `${listens} \`on\` from \`svelte/events\` with \`${options}\` instead`
+      : `${forwards} Pass a callback prop to \`on\` from \`svelte/events\` with \`${options}\` instead`;
+  }
+  if (expression && onComponent) {
+    return `Using \`on:${name}\` to listen to component events is deprecated. Use a callback prop instead`;
+  }
+  const attribute = `on${name}${capture ? "capture" : ""}`;
+  return expression
+    ? `${listens} the event attribute \`${attribute}\` instead`
+    : `${forwards} Accept and forward a callback prop such as \`${attribute}\` instead`;
 }
 
 /** The expression of `{x}` or `"{x}"`; `null` for any other value. */

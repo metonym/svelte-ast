@@ -8,6 +8,7 @@
 
 import { fuzzymatch } from "./a11y-fuzzymatch";
 import { extractIdentifiers } from "./extract-identifiers";
+import { isReference } from "./is-reference";
 import { isTypeScript } from "./markup";
 import { slotOf } from "./markup-walk";
 import { fieldsOf, isNode, SvelteAstError } from "./nodes";
@@ -23,10 +24,15 @@ import {
   storeRuneConflicts,
   unusedExports,
 } from "./scope-warnings";
-import { ignoreCodes, isSvelteCode, renamedCode } from "./svelte-ignore";
+import {
+  commentsBefore,
+  ignoreCodes,
+  isSvelteCode,
+  renamedCode,
+} from "./svelte-ignore";
 import type {
-  ExpressionStatement,
   Identifier,
+  NewExpression,
   VariableDeclarator,
 } from "./types/estree";
 import type { AST } from "./types/svelte-ast";
@@ -34,6 +40,7 @@ import { valueVisitorKeys, type VisitorKeys } from "./walk";
 import { SVELTE_CODES } from "./warning-codes";
 
 type Node = AST.SvelteNode;
+type Siblings = Readonly<AST.Fragment["nodes"]>;
 interface Span {
   start: number;
   end: number;
@@ -44,10 +51,9 @@ type Section = "module" | "instance" | "template";
 const NO_IGNORES: ReadonlySet<string> = new Set();
 const link = (code: string) => `\nhttps://svelte.dev/e/${code}`;
 
-// svelte's `regex_bidirectional_control_characters`. Its `g` flag keeps
-// `lastIndex` from one `test` to the next, so after a match svelte can
-// miss the next string's; this shares the regex the same way.
-const BIDI = /[\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069]+/g;
+// svelte's `regex_bidirectional_control_characters`.
+const BIDI = /[\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069]+/;
+const ALL_BIDI = new RegExp(BIDI, "g");
 // A superset of the bidirectional control characters, which one range
 // finds faster than two. Their JavaScript escapes and HTML character
 // references follow.
@@ -87,8 +93,10 @@ const TYPE_WRAPPERS: Readonly<Record<string, string>> = {
 const RUNE_KINDS: Readonly<Record<string, RuneKind>> = {
   $state: "state",
   "$state.raw": "raw_state",
+  "$state.deep": "state",
   $derived: "derived",
   "$derived.by": "derived",
+  "$derived.deep": "derived",
   $props: "prop",
 };
 // The blocks whose fragments are scopes of their own.
@@ -231,11 +239,12 @@ export function jsWarnings(
   // have none.
   const others =
     (runes && source.includes("svelte-ignore")) ||
+    (!options.customElement && source.includes("$$slots")) ||
     mayHaveBidi(source) ||
     mayHaveClass(source);
   if (facts === null && !others) return;
   // svelte gives store_rune_conflict before its walk.
-  if (facts !== null) storeRuneConflicts(facts, warn);
+  if (facts !== null) storeRuneConflicts(ast, facts, warn);
   const scriptFacts =
     facts !== null &&
     needsScriptWalk(ast, source, runes, facts, customElementProps);
@@ -243,6 +252,7 @@ export function jsWarnings(
   if (others || scriptFacts || markupFacts) {
     const walker = new Walker(runes, isTypeScript(source), warn, facts);
     walker.customElementProps = customElementProps;
+    walker.customElement = options.customElement;
     walker.run(ast, others, scriptFacts, markupFacts);
   }
   if (facts === null) return;
@@ -256,6 +266,9 @@ export function jsWarnings(
 
 class Walker {
   private section: Section = "module";
+  private rootNodes: Siblings = [];
+  // The `$$slots` seen, since a `$:` is walked twice.
+  private readonly slots = new Set<Node>();
   // svelte's `scope.function_depth`.
   private depth = 0;
 
@@ -270,6 +283,7 @@ class Walker {
    * without `customElement.props`.
    */
   customElementProps = false;
+  customElement = false;
   // svelte's `state.function_depth`.
   private functionDepth = 0;
   // svelte's `state.declaration_tag_function_depth`: in a `{let}` or
@@ -307,8 +321,16 @@ class Walker {
     scriptFacts: boolean,
     markupFacts: boolean,
   ): void {
-    BIDI.lastIndex = 0;
+    this.rootNodes = ast.fragment.nodes;
     const facts = this.facts;
+    if (ast.options) {
+      const { nodes } = ast.fragment;
+      const { start } = ast.options;
+      const index = nodes.findIndex((node) => node.end === start);
+      for (const comment of commentsBefore(nodes, index, start)) {
+        this.codes(comment.data, comment.start + 4, NO_IGNORES);
+      }
+    }
     // svelte walks the module, the instance and the markup, with the
     // scopes' depths: the module's is 0, each one inside is 1 more.
     this.facts = scriptFacts ? facts : null;
@@ -347,40 +369,32 @@ class Walker {
    */
   private codes(
     text: string,
-    offset: number | undefined,
+    offset: number,
     ignores: ReadonlySet<string>,
   ): string[] {
-    return ignoreCodes(
-      text,
-      this.runes,
-      // svelte has no offset for the comment before a `<script>`, and its
-      // warning about one would throw.
-      offset === undefined
-        ? undefined
-        : (code, at) => {
-            const start = offset + at;
-            const span = { start, end: start + code.length };
-            const replacement = renamedCode(code);
-            if (isSvelteCode(replacement)) {
-              this.warn(
-                ignores,
-                span,
-                "legacy_code",
-                `\`${code}\` is no longer valid — please use \`${replacement}\` instead`,
-              );
-            } else {
-              const suggestion = fuzzymatch(code, SVELTE_CODES);
-              this.warn(
-                ignores,
-                span,
-                "unknown_code",
-                suggestion
-                  ? `\`${code}\` is not a recognised code (did you mean \`${suggestion}\`?)`
-                  : `\`${code}\` is not a recognised code`,
-              );
-            }
-          },
-    );
+    return ignoreCodes(text, this.runes, (code, at) => {
+      const start = offset + at;
+      const span = { start, end: start + code.length };
+      const replacement = renamedCode(code);
+      if (isSvelteCode(replacement)) {
+        this.warn(
+          ignores,
+          span,
+          "legacy_code",
+          `\`${code}\` is no longer valid — please use \`${replacement}\` instead`,
+        );
+      } else {
+        const suggestion = fuzzymatch(code, SVELTE_CODES);
+        this.warn(
+          ignores,
+          span,
+          "unknown_code",
+          suggestion
+            ? `\`${code}\` is not a recognised code (did you mean \`${suggestion}\`?)`
+            : `\`${code}\` is not a recognised code`,
+        );
+      }
+    });
   }
 
   /**
@@ -391,7 +405,7 @@ class Walker {
   private visit(
     node: Node,
     parent: Node | null,
-    siblings: readonly Node[] | null,
+    siblings: Siblings | null,
     index: number,
     ignored: ReadonlySet<string>,
   ): void {
@@ -406,22 +420,18 @@ class Walker {
 
     const codes: string[] = [];
     if (siblings !== null && node.type !== "Comment" && node.type !== "Text") {
-      for (let i = index - 1; i >= 0; i--) {
-        const previous = siblings[i];
-        if (!previous) break;
-        if (previous.type === "Comment") {
-          codes.push(...this.codes(previous.data, previous.start + 4, ignored));
-        } else if (previous.type !== "Text") {
-          break;
-        }
+      const start =
+        siblings === this.rootNodes ? siblings[index]?.start : undefined;
+      for (const comment of commentsBefore(siblings, index - 1, start)) {
+        codes.push(...this.codes(comment.data, comment.start + 4, ignored));
       }
     } else {
       const comments =
         "leadingComments" in node ? node.leadingComments : undefined;
       if (comments) {
         for (const comment of comments) {
-          const start = "start" in comment ? comment.start : undefined;
-          const offset = start === undefined ? undefined : start + 2;
+          // A program's are the HTML comments before its `<script>`.
+          const offset = comment.start + (node.type === "Program" ? 4 : 2);
           codes.push(...this.codes(comment.value, offset, ignored));
         }
       }
@@ -462,7 +472,7 @@ class Walker {
   private visitNode(
     node: Node,
     parent: Node | null,
-    siblings: readonly Node[] | null,
+    siblings: Siblings | null,
     ignores: ReadonlySet<string>,
   ): void {
     switch (node.type) {
@@ -490,6 +500,20 @@ class Walker {
         this.text(node, siblings, ignores);
         return;
       case "Identifier":
+        if (
+          node.name === "$$slots" &&
+          !this.customElement &&
+          !this.slots.has(node) &&
+          (parent === null || isReference(node, parent))
+        ) {
+          this.slots.add(node);
+          this.warn(
+            ignores,
+            node,
+            "slots_deprecated",
+            "`$$slots` is deprecated. Check whether the corresponding snippet prop was provided instead",
+          );
+        }
         if (this.facts !== null)
           this.identifier(this.facts, node, parent, ignores);
         return;
@@ -517,16 +541,16 @@ class Walker {
       case "CallExpression":
         if (this.facts !== null && this.runes) {
           const rune = this.facts.rune(node);
-          // svelte reads `$derived(x)` and `$inspect(x)` as in a function.
-          if (rune === "$derived" || rune === "$inspect") {
+          // svelte reads these runes' arguments as in a function.
+          if (
+            rune === "$derived" ||
+            rune === "$derived.deep" ||
+            rune === "$inspect"
+          ) {
             this.deeper(node, ignores);
             return;
           }
         }
-        break;
-      case "ExpressionStatement":
-        if (this.facts !== null)
-          this.componentCreation(this.facts, node, ignores);
         break;
       case "FunctionDeclaration":
       case "FunctionExpression":
@@ -548,6 +572,8 @@ class Walker {
         }
         break;
       case "NewExpression":
+        if (this.facts !== null)
+          this.componentCreation(this.facts, node, ignores);
         if (node.callee.type === "ClassExpression" && this.depth > 0) {
           this.warn(
             ignores,
@@ -557,6 +583,9 @@ class Walker {
           );
         }
         break;
+      case "StaticBlock":
+        this.scoped(node, ignores);
+        return;
       case "BlockStatement":
         // A function's body is a scope of its own; other blocks share it.
         if (parent !== null && FUNCTIONS.has(parent.type)) {
@@ -622,6 +651,7 @@ class Walker {
         return;
       case "EachBlock":
         this.child(node.expression, node, ignores);
+        this.child(node.context, node, ignores);
         this.depth++;
         this.blockDepths.set(node, this.depth);
         this.fragment(node.body.nodes, ignores);
@@ -632,7 +662,9 @@ class Walker {
       case "AwaitBlock":
         this.child(node.expression, node, ignores);
         this.child(node.pending, node, ignores);
+        this.child(node.value, node, ignores);
         this.child(node.then, node, ignores);
+        this.child(node.error, node, ignores);
         this.child(node.catch, node, ignores);
         return;
       case "KeyBlock":
@@ -703,8 +735,7 @@ class Walker {
 
   /**
    * Visits `node`'s children as zimmerframe does, in the order of the
-   * node's own fields: acorn puts a template literal's `expressions`
-   * before its `quasis`, and the shared regex sees that order.
+   * node's own fields.
    */
   private children(node: Node, ignores: ReadonlySet<string>): void {
     const fields = fieldsOf(node);
@@ -722,7 +753,7 @@ class Walker {
     }
   }
 
-  private fragment(nodes: readonly Node[], ignores: ReadonlySet<string>): void {
+  private fragment(nodes: Siblings, ignores: ReadonlySet<string>): void {
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       if (node) this.visit(node, null, nodes, i, ignores);
@@ -737,20 +768,24 @@ class Walker {
     for (const attribute of node.attributes) {
       this.child(attribute, node, ignores);
     }
-    // svelte groups the children by slot, each with the comments before
-    // it: the default slot's comments carry on past its children.
-    let comments: Node[] = [];
-    const slots = new Map<string, Node[]>();
+    let comments: AST.Fragment["nodes"] = [];
+    const slots = new Map<string, AST.Fragment["nodes"]>();
     for (const child of node.fragment.nodes) {
       if (child.type === "Comment") {
         comments.push(child);
+        continue;
+      }
+      if (child.type === "Text" && child.data.trim() === "") {
+        const nodes = slots.get("default");
+        if (nodes === undefined) slots.set("default", [child]);
+        else nodes.push(child);
         continue;
       }
       const slot = slotOf(child) ?? "default";
       const nodes = slots.get(slot);
       if (nodes === undefined) slots.set(slot, [...comments, child]);
       else nodes.push(...comments, child);
-      if (slot !== "default") comments = [];
+      comments = [];
     }
     // Each slot is a scope of its own, but the default one of a
     // component that's itself in a slot.
@@ -847,18 +882,12 @@ class Walker {
     ignores: ReadonlySet<string>,
   ): void {
     const rune = facts.rune(node.init);
-    if (
-      rune === "$state" ||
-      rune === "$state.raw" ||
-      rune === "$derived" ||
-      rune === "$derived.by" ||
-      rune === "$props"
-    ) {
-      const kind = RUNE_KINDS[rune];
+    const kind = rune === null ? undefined : RUNE_KINDS[rune];
+    if (kind !== undefined) {
       for (const id of extractIdentifiers(node.id)) {
         const binding = facts.scopes.bindingOf(id);
         if (binding === null) continue;
-        if (kind !== undefined) facts.kinds.set(binding, kind);
+        facts.kinds.set(binding, kind);
         facts.depths.set(binding, this.depth);
       }
     }
@@ -941,16 +970,12 @@ class Walker {
    */
   private componentCreation(
     facts: ScopeFacts,
-    node: ExpressionStatement,
+    node: NewExpression,
     ignores: ReadonlySet<string>,
   ): void {
-    const expression = this.unwrap(node.expression);
-    if (expression.type !== "NewExpression") return;
-    const callee = this.unwrap(expression.callee);
-    if (callee.type !== "Identifier" || expression.arguments.length !== 1) {
-      return;
-    }
-    const [argument] = expression.arguments;
+    const callee = this.unwrap(node.callee);
+    if (callee.type !== "Identifier" || node.arguments.length !== 1) return;
+    const [argument] = node.arguments;
     if (!argument) return;
     const options = this.unwrap(argument);
     if (
@@ -977,7 +1002,7 @@ class Walker {
     ) {
       this.warn(
         ignores,
-        expression,
+        node,
         "legacy_component_creation",
         "Svelte 5 components are no longer classes. Instantiate them using `mount` or `hydrate` (imported from 'svelte') instead.",
       );
@@ -1016,13 +1041,12 @@ class Walker {
   /** svelte's `Text` visitor. */
   private text(
     node: AST.Text,
-    siblings: readonly Node[] | null,
+    siblings: Siblings | null,
     ignores: ReadonlySet<string>,
     data = node.data,
   ): void {
-    BIDI.lastIndex = 0;
-    for (const match of data.matchAll(BIDI)) {
-      // A `svelte-ignore` comment before it in its fragment counts.
+    if (!BIDI.test(data)) return;
+    for (const match of data.matchAll(ALL_BIDI)) {
       let ignored = false;
       if (siblings !== null) {
         for (const sibling of siblings) {
