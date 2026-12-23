@@ -1,8 +1,10 @@
 export const RUNES: Set<string> = new Set([
   "$state",
   "$state.raw",
+  "$state.deep",
   "$derived",
   "$derived.by",
+  "$derived.deep",
   "$state.eager",
   "$state.snapshot",
   "$props",

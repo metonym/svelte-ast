@@ -100,12 +100,19 @@ function awaitsOutsideFunctions(root: AST.SvelteNode): boolean {
   walk(root, {
     enter(node) {
       if (isFunction(node)) return SKIP;
-      if (node.type !== "AwaitExpression") return;
+      if (!isAwait(node)) return;
       awaits = true;
       return STOP;
     },
   });
   return awaits;
+}
+
+function isAwait(node: AST.SvelteNode): boolean {
+  return (
+    node.type === "AwaitExpression" ||
+    (node.type === "ForOfStatement" && node.await)
+  );
 }
 
 function booleanValue(attribute: LexedAttribute): boolean | undefined {
@@ -219,6 +226,8 @@ function usesRunes(ast: AST.Root): boolean {
     if (!referenced.includes(name)) referenced.push(name);
   };
   if (module) collectReferences(module, moduleDeclared, reference);
+  // A store of the instance's can't shadow a rune in the module script.
+  if (referenced.length > 0) return true;
   if (instance && collectReferences(instance, declared, reference)) {
     return true;
   }
@@ -258,7 +267,7 @@ function collectReferences(
   walk(root, {
     enter(node, parent) {
       if (isFunction(node)) functions++;
-      else if (node.type === "AwaitExpression") awaits ||= functions === 0;
+      else if (isAwait(node)) awaits ||= functions === 0;
       let name: string | undefined;
       if (
         node.type === "Identifier" &&
