@@ -626,9 +626,10 @@ function readIdentifier(state: TemplateParserState): string {
       state.index = i;
       const sequence = state.matchRegex(REGEX_UNICODE_SEQUENCE);
       if (sequence) {
-        const character = String.fromCodePoint(
-          Number.parseInt(sequence.slice(1), 16),
-        );
+        const codePoint = Number.parseInt(sequence.slice(1), 16);
+        // compat: svelte 5.63 throws fromCodePoint's own RangeError here.
+        if (codePoint > 0x10ffff) css_expected_identifier(i);
+        const character = String.fromCodePoint(codePoint);
         identifier += character === "\\" ? "\\\\" : character;
         i += sequence.length;
       } else {
