@@ -273,15 +273,16 @@ class Gate {
   }
 
   /**
-   * non_reactive_update: a top-level binding no rune declares, which the
-   * markup names and something may reassign. `stores`: `$name` counts too.
+   * non_reactive_update: a top-level binding no rune makes reactive, which
+   * the markup names and something may reassign. `stores`: `$name`
+   * counts too.
    */
   nonReactiveUpdate(stores = false): boolean {
     for (const [name, declaration] of this.declarations()) {
       if (
         declaration.type === "ImportDeclaration" ||
         (declaration.type === "VariableDeclarator" &&
-          staticRune(declaration.init) !== null)
+          STATE_RUNES.has(staticRune(declaration.init) ?? ""))
       ) {
         continue;
       }
