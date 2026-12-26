@@ -291,9 +291,9 @@ class ScopeNode implements Scope {
 
 class BindingNode implements Binding {
   readonly name: string;
-  readonly kind: BindingKind;
-  readonly node: Identifier | null;
-  readonly declaration: AST.SvelteNode;
+  kind: BindingKind;
+  node: Identifier | null;
+  declaration: AST.SvelteNode;
   initial: AST.SvelteNode | null;
   readonly scope: ScopeNode;
   readonly references: ReferenceNode[] = [];
@@ -631,10 +631,14 @@ class Analysis implements Scopes {
         ? target.types
         : target.declarations;
     const existing = declarations.get(name);
-    if (
-      existing !== undefined &&
-      existing.declaration.type !== "TSDeclareFunction"
-    ) {
+    if (existing !== undefined) {
+      // An overload's names keep the binding, so it takes the declaration.
+      if (existing.declaration.type === "TSDeclareFunction") {
+        existing.kind = kind;
+        existing.node = node;
+        existing.declaration = declaration;
+        existing.initial = initial;
+      }
       if (node !== null) this.declared.set(node, existing);
       return;
     }
@@ -920,8 +924,11 @@ class Analysis implements Scopes {
       case "TSDeclareFunction":
         if (node.id) {
           this.scopeIn?.set(node.id, scope);
-          if (!scope.declarations.has(node.id.name)) {
+          const existing = scope.declarations.get(node.id.name);
+          if (existing === undefined) {
             this.declare(scope, node.id, node.id.name, "function", node, node);
+          } else {
+            this.declared.set(node.id, existing);
           }
         }
         if (this.types) {
