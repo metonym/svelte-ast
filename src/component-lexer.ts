@@ -12,7 +12,7 @@ import {
   styleContentEnd,
   withoutByteOrderMark,
 } from "./markup";
-import { closingBracket } from "./scan";
+import { closingBracket, isWordAt } from "./scan";
 
 /** An attribute of a top-level `<script>`, `<style>` or `<svelte:options>`. */
 export interface LexedAttribute {
@@ -199,6 +199,11 @@ function readMustache(source: string, start: number, stack: string[]): number {
       const letter = source.charCodeAt(i);
       if (letter < 97 || letter > 122) break;
       i++;
+    }
+    // `{:else if (a) / b}`: an expression, not a statement's head.
+    if (code === 58) {
+      const word = skipWhitespace(source, i);
+      if (isWordAt(source, word, "if")) i = word + 2;
     }
     if (code === 35) stack.push(BLOCK);
     else if (code === SLASH) {

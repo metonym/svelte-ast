@@ -309,6 +309,7 @@ export function closingBracket(
   let pos = from;
   let prev = OPERATOR;
   let afterDot = false;
+  let head = false;
 
   while (pos < length) {
     const code = source.charCodeAt(pos);
@@ -324,17 +325,17 @@ export function closingBracket(
       }
     }
     const wasAfterDot = afterDot;
+    const wasHead = head;
     afterDot = false;
+    head = false;
 
     if (isWordCode(code) || code === 35) {
       const start = pos;
       pos = wordEnd(source, pos + 1);
       if (!wasAfterDot && word?.(start, pos)) return -1;
       const kind = wasAfterDot ? VALUE : wordKind(source, start, pos);
-      prev =
-        kind === OPERATOR || kind === BLOCK_OPENER || kind === HEAD
-          ? OPERATOR
-          : VALUE;
+      head = kind === HEAD;
+      prev = kind === OPERATOR || kind === BLOCK_OPENER ? kind : VALUE;
       continue;
     }
 
@@ -360,13 +361,12 @@ export function closingBracket(
         break;
       }
       case 40:
-        stack.push(PAREN);
+        stack.push(wasHead ? HEAD_PAREN : PAREN);
         prev = OPERATOR;
         break;
       case 41:
         if (stack.length === 0) return pos - 1;
-        stack.pop();
-        prev = VALUE;
+        prev = stack.pop() === HEAD_PAREN ? BLOCK_OPENER : VALUE;
         break;
       case 123:
         stack.push(prev === OPERATOR ? OBJECT : BLOCK);
