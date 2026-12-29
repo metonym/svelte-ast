@@ -85,7 +85,7 @@ and pass `loc: true` if you read line and column numbers.
 ## Examples
 
 **List the components a file renders**,
-e.g. to build a dependency graph:
+such as to build a dependency graph:
 
 ```ts
 import { parse, walk } from "svelte-ast";
@@ -101,7 +101,7 @@ function componentsUsed(source: string): string[] {
 }
 ```
 
-**Report syntax errors**, e.g. in a pre-commit check,
+**Report syntax errors**, such as in a pre-commit check,
 with svelte's own messages:
 
 ```ts
@@ -174,13 +174,13 @@ With `loc: true`, the result equals svelte's.
 With the defaults, it's svelte's without `loc` and `name_loc`.
 
 A syntax error throws a `ParseError` with svelte's `code`
-(e.g. `"block_unclosed"`), `message`,
+(such as `"block_unclosed"`), `message`,
 `position` (`[start, end]` offsets),
 `start`/`end` (`{ line, column, character }`)
 and `frame` (the source around the error).
 `message` is always the reason, a line break,
 then the link to the error's docs, `https://svelte.dev/e/${code}`;
-`reason` is the reason on its own, e.g. `"Unexpected token"`.
+`reason` is the reason on its own, such as `"Unexpected token"`.
 
 ### `parseSections(source, options?) => AST.Root`
 
@@ -236,7 +236,7 @@ program.comments; // [{ type: "Block", value: "* The size. ", start: 0, end: 16 
 ### `parseImportsExports(source, options?) => ModuleDeclaration[]`
 
 A module's top-level `import` and `export` statements,
-without parsing the rest, e.g. to rewrite a component's imports
+without parsing the rest, such as to rewrite a component's imports
 or follow a module graph.
 Each node is the one `parseModule(source, { comments: false })` has for
 that statement: `ImportDeclaration`, `ExportNamedDeclaration`,
@@ -447,7 +447,7 @@ has `source: null` and no specifiers, and ends where it stopped reading.
 
 With `exportLists: true`, it also returns each top-level
 `export { a, b as c }` without `from`,
-e.g. to follow a binding through an `index.js` that imports it
+such as to follow a binding through an `index.js` that imports it
 and exports it again: `source` is `null`,
 and each specifier has kind `local`,
 with `local` the binding in this module.
@@ -492,7 +492,7 @@ and `end` is after the last name; for `export *`, after the `*`.
 From `svelte-ast/lexer`, and also `svelte-ast`.
 A module's `import(…)` and `require(…)` calls
 and Vite's `import.meta.glob(…)`, at any depth, in source order,
-read without parsing, e.g. to follow the lazily loaded part of a
+read without parsing, such as to follow the lazily loaded part of a
 module graph.
 Unlike a regular expression, it never matches in a comment, a string,
 a template or a regular expression, and it tells a literal argument from
@@ -539,7 +539,7 @@ From `svelte-ast/lexer`, and also `svelte-ast`.
 A component's top-level `<script>`, `<script module>`,
 `<style>` and `<svelte:options>`, with their attributes
 and the offsets of their tags and content, found without parsing:
-e.g. to read a component's scripts and their imports,
+such as to read a component's scripts and their imports,
 its language or its options, or to rewrite a script,
 on a path that can't afford a parser.
 On the benchmark corpus it's about 50× faster than `parse`.
@@ -728,7 +728,7 @@ What `enter` and `leave` return controls the walk:
   and pop in `leave` stays balanced.
 - **`STOP`** from `enter` or `leave` ends the walk there,
   without `leave` on the node's ancestors,
-  e.g. to find the first use of a rune.
+  such as to find the first use of a rune.
 - **A node** from `enter` replaces this one:
   `walk` writes it to `parent[key]` (or `parent[key][index]`),
   then enters it and visits its children instead,
@@ -755,7 +755,7 @@ so it's visited twice.
 
 `visitorKeys` is the table `walk` reads:
 the fields of each node type that hold child nodes, in source order,
-e.g. `visitorKeys.IfBlock` is `["test", "consequent", "alternate"]`.
+so `visitorKeys.IfBlock` is `["test", "consequent", "alternate"]`.
 Pass another table as `keys` to visit other fields;
 a node whose type it has no entry for throws.
 `markupVisitorKeys` visits only the markup: `Root`'s `fragment`,
@@ -1238,7 +1238,7 @@ corrected to match what the parser returns:
 when there's no such `<script>`, `Root.js` is declared,
 and every directive has `modifiers`.
 Each function's options and results are exported too,
-e.g. `ParseOptions` and `LexedStatement`.
+such as `ParseOptions` and `LexedStatement`.
 
 The script's node types are exported as well
 (`Program`, `Node`, `Statement`, `Expression`, `Identifier`, ...),
