@@ -115,12 +115,6 @@ try {
 }
 ```
 
-[`examples/`](examples) has runnable versions of these and more,
-each a CLI you can point at your own components: a module graph,
-unused imports and variables, unused CSS classes,
-runes-or-legacy detection, `$props()` and their defaults,
-`.d.ts` props from JSDoc, and styles without parsing them.
-
 ## Parity and performance
 
 - **svelte/compiler parity.**
