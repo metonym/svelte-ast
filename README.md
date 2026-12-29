@@ -1231,7 +1231,7 @@ import { locate } from "svelte-ast";
 ### Types
 
 `AST` is svelte's `AST` namespace
-(`AST.Root`, `AST.RegularElement`, `AST.CSS.Rule`, ...),
+(`AST.Root`, `AST.RegularElement`, `AST.CSS.Rule`, …),
 corrected to match what the parser returns:
 `name_loc` and a comment's `loc` are optional,
 `Root.instance`/`module` are absent rather than `null`
@@ -1241,13 +1241,13 @@ Each function's options and results are exported too,
 such as `ParseOptions` and `LexedStatement`.
 
 The script's node types are exported as well
-(`Program`, `Node`, `Statement`, `Expression`, `Identifier`, ...),
+(`Program`, `Node`, `Statement`, `Expression`, `Identifier`, …),
 so you don't need a separate types package.
 They include `start`/`end` on every node,
 and the TypeScript nodes
-(`TSInterfaceDeclaration`, `TSTypeAnnotation`, ...; `TSNode` is their
+(`TSInterfaceDeclaration`, `TSTypeAnnotation`, …; `TSNode` is their
 union) and fields
-(`typeAnnotation`, `typeParameters`, `returnType`, `importKind`, ...).
+(`typeAnnotation`, `typeParameters`, `returnType`, `importKind`, …).
 The TypeScript nodes are in the `Statement`,
 `Declaration` and `Expression` unions,
 so checking `node.type` narrows to them.
