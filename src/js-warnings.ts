@@ -97,6 +97,7 @@ const RUNE_KINDS: Readonly<Record<string, RuneKind>> = {
   $derived: "derived",
   "$derived.by": "derived",
   "$derived.deep": "derived",
+  "$derived.deep.by": "derived",
   $props: "prop",
 };
 // The blocks whose fragments are scopes of their own.

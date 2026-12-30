@@ -160,7 +160,8 @@ function cssChildren(node: CssNode): readonly CssNode[] {
 }
 
 function isKeyframes(node: AST.CSS.Atrule): boolean {
-  return node.name.replace(CSS_BROWSER_PREFIX, "") === "keyframes";
+  const name = node.name.toLowerCase();
+  return name.replace(CSS_BROWSER_PREFIX, "") === "keyframes";
 }
 
 function isGlobalBlockSelector(selector: SimpleSelector): boolean {
@@ -966,15 +967,16 @@ class UnusedSelectors {
           const whitelisted = WHITELIST_ATTRIBUTE_SELECTOR.get(
             element.name.toLowerCase(),
           );
+          const flags = selector.flags?.toLowerCase() ?? "";
           if (
             !whitelisted?.includes(selector.name.toLowerCase()) &&
             !attributeMatches(
               element,
               selector.name,
-              selector.value && unquote(selector.value),
+              selector.value,
               selector.matcher,
-              (selector.flags?.includes("i") ?? false) ||
-                (!selector.flags?.includes("s") &&
+              flags.includes("i") ||
+                (!flags.includes("s") &&
                   CASE_INSENSITIVE_ATTRIBUTES.has(selector.name.toLowerCase())),
             )
           ) {
@@ -1041,9 +1043,12 @@ class UnusedSelectors {
         const snippet = parent;
         if (!seen.has(snippet)) {
           seen.add(snippet);
-          for (const site of this.sitesOf.get(snippet) ?? []) {
+          const sites = this.sitesOf.get(snippet);
+          for (const site of sites ?? []) {
             ancestors.push(...this.ancestorElements(site, adjacentOnly, seen));
           }
+          // Places that render one snippet share ancestors.
+          if ((sites?.size ?? 0) > 1) return [...new Set(ancestors)];
         }
         break;
       }
@@ -1455,14 +1460,6 @@ function addToMap(
   }
 }
 
-function unquote(text: string): string {
-  // svelte's check, quirk included: a leading `"` is enough
-  if ((text.startsWith("'") && text.endsWith("'")) || text.startsWith('"')) {
-    return text.slice(1, text.length - 1);
-  }
-  return text;
-}
-
 function testAttribute(
   operator: string | null,
   expected: string,
@@ -1542,7 +1539,11 @@ function attributeMatches(
     const possible = new Set<string>();
     let previous: string[] = [];
     for (const chunk of chunks) {
-      const current = possibleValues(chunk, nameLower === "class");
+      const current = possibleValues(
+        chunk,
+        nameLower === "class",
+        chunks.length > 1,
+      );
       // impossible to find out all combinations
       if (!current) return true;
       if (previous.length > 0) {
@@ -1592,12 +1593,17 @@ function attributeMatches(
 function possibleValues(
   chunk: AST.Text | AST.ExpressionTag,
   isClass: boolean,
+  interpolated: boolean,
 ): string[] | null {
   const values = new Set<unknown>();
   if (chunk.type === "Text") values.add(chunk.data);
   else gatherPossibleValues(chunk.expression, isClass, values);
   if (values.has(UNKNOWN)) return null;
-  return [...values].map((value) => String(value));
+  const hasNull = values.delete(null);
+  const texts = [...values].map((value) => String(value));
+  // On its own `null` removes the attribute; in a template it's empty text.
+  if (hasNull && interpolated) texts.push("");
+  return texts;
 }
 
 function gatherPossibleValues(
@@ -1611,7 +1617,7 @@ function gatherPossibleValues(
   if (set.has(UNKNOWN)) return;
   switch (node.type) {
     case "Literal":
-      set.add(String(node.value));
+      set.add(node.value);
       return;
     case "ConditionalExpression":
       gatherPossibleValues(node.consequent, isClass, set, isNested);
@@ -1633,14 +1639,7 @@ function gatherPossibleValues(
           }
         } else {
           for (const value of left) {
-            // svelte's check: a falsy value that's neither null nor undefined.
-            if (
-              !value &&
-              value !== null &&
-              value !== undefined &&
-              (!isClass || !isNested)
-            )
-              set.add(value);
+            if (!value && (!isClass || !isNested)) set.add(value);
           }
         }
         gatherPossibleValues(node.right, isClass, set, isNested);

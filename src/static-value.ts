@@ -136,7 +136,7 @@ export function staticReader(
           return;
         }
         if (
-          rune === "$derived.by" &&
+          (rune === "$derived.by" || rune === "$derived.deep.by") &&
           argument?.type === "ArrowFunctionExpression" &&
           argument.body.type !== "BlockStatement"
         ) {

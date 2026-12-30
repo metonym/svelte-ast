@@ -547,6 +547,7 @@ const STATE_RUNES = new Set([
   "$derived",
   "$derived.by",
   "$derived.deep",
+  "$derived.deep.by",
   "$props",
 ]);
 

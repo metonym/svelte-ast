@@ -5,6 +5,7 @@ export const RUNES: Set<string> = new Set([
   "$derived",
   "$derived.by",
   "$derived.deep",
+  "$derived.deep.by",
   "$state.eager",
   "$state.snapshot",
   "$props",
