@@ -6,7 +6,7 @@ svelte/compiler's AST, 2.4× faster, with zero dependencies.
 |:---|:---|:---|
 | Parse 400 components, 1.5 MB | **64.7 ms** | 155 ms |
 | Import in a fresh process | **5.3 ms** | 44.7 ms |
-| `parse` for the browser, gzipped | **73.4 kB** | 126.1 kB |
+| `parse` for the browser, gzipped | **73.5 kB** | 105.4 kB |
 | Memory retained by ten parses kept alive | **147 MB** | 294 MB |
 
 Apple M2; see [Parity and performance](#parity-and-performance) for how
@@ -143,9 +143,9 @@ svelte's and sveld's test inputs.
 
 | `parse` alone, minified for the browser | Gzipped |
 |:---|:---|
-| svelte/compiler | 126.1 kB |
-| svelte-ast | **73.4 kB** |
-| `svelte-ast/core`'s `createParser()`, without TypeScript and named HTML entities | **55.7 kB** |
+| svelte/compiler | 105.4 kB |
+| svelte-ast | **73.5 kB** |
+| `svelte-ast/core`'s `createParser()`, without TypeScript and named HTML entities | **56.0 kB** |
 
 In a fresh process, importing the parser takes 5.3 ms with svelte-ast
 and 44.7 ms with `svelte/compiler`, and a first parse of the whole
@@ -1058,8 +1058,7 @@ for (const warning of a11yWarnings(parse(source), { runes: isRunesMode(source) }
 }
 ```
 
-The ARIA tables come from svelte's, which read aria-query
-and axobject-query, generated into the package,
+The ARIA tables are svelte's own, generated into the package,
 so it has no dependencies.
 On svelte's tests, carbon-components-svelte, bits-ui, shadcn-svelte,
 skeleton, flowbite-svelte, svelte.dev, immich and SvelteKit,

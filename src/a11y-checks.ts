@@ -6,36 +6,26 @@
 // from svelte's sources. svelte is MIT licensed.
 import {
   a11yDistractingElements,
-  a11yImplicitSemantics,
+  a11yElements,
+  a11yInteractiveElementToNoninteractiveRoleExceptions,
   a11yInteractiveHandlers,
   a11yLabelable,
   a11yNestedImplicitSemantics,
   a11yNonInteractiveElementToInteractiveRoleExceptions,
   a11yRecommendedInteractiveHandlers,
   a11yRequiredAttributes,
-  a11yRequiredContent,
-  abstractRoles as abstractRolesData,
   addressTypeTokens as addressTypeTokensData,
-  ariaAttributes as ariaAttributesData,
   ariaProperties as ariaPropertiesData,
-  ariaRoles as ariaRolesData,
   autofillContactFieldNameTokens as autofillContactFieldNameTokensData,
   autofillFieldNameTokens as autofillFieldNameTokensData,
-  comboboxIfList as comboboxIfListData,
   contactTypeTokens as contactTypeTokensData,
-  ElementInteractivity,
+  globalAriaProperties as globalAriaPropertiesData,
   inputTypeToImplicitRole as inputTypeToImplicitRoleData,
-  interactiveElementAxObjectSchemas as interactiveElementAxObjectSchemasData,
-  interactiveElementRoleSchemas as interactiveElementRoleSchemasData,
-  interactiveRoles as interactiveRolesData,
+  inputTypeToNativeRoles as inputTypeToNativeRolesData,
   invisibleElements as invisibleElementsData,
   menuitemTypeToImplicitRole as menuitemTypeToImplicitRoleData,
-  nonInteractiveElementAxObjectSchemas as nonInteractiveElementAxObjectSchemasData,
-  nonInteractiveElementRoleSchemas as nonInteractiveElementRoleSchemasData,
-  nonInteractiveRoles as nonInteractiveRolesData,
   presentationRoles as presentationRolesData,
-  roleProps as rolePropsData,
-  semanticRoleElements as semanticRoleElementsData,
+  roles as rolesData,
 } from "./a11y-data";
 import { fuzzymatch } from "./a11y-fuzzymatch";
 import {
@@ -106,14 +96,19 @@ export interface A11yWarning {
 type Element = AST.RegularElement | AST.SvelteElement;
 // svelte-ast's node union, so a check of `type` narrows it.
 type Node = AST.SvelteNode;
-type Interactivity =
-  (typeof ElementInteractivity)[keyof typeof ElementInteractivity];
-interface Schema {
-  readonly name: string;
-  readonly attributes?: readonly {
-    readonly name: string;
-    readonly value?: string;
-  }[];
+interface ElementSemantics {
+  readonly role?: string;
+  /** Given only when the role doesn't decide it. */
+  readonly kind?: "interactive" | "non-interactive" | "static";
+}
+interface Role {
+  readonly kind?: "abstract" | "interactive" | "non-interactive";
+  /** The aria-* attributes it supports besides the global ones. */
+  readonly props: readonly string[];
+  readonly required_props?: readonly string[];
+  readonly prohibited_props?: readonly string[];
+  /** `false` if it doesn't support the global ones. */
+  readonly global?: false;
 }
 
 // The tables keyed by names from the markup are Maps, so a name such as
@@ -122,27 +117,12 @@ const toMap = <T>(
   record: Readonly<Record<string, T>>,
 ): ReadonlyMap<string, T> => new Map(Object.entries(record));
 
-// Each element's schemas, in their table's order, so a lookup tests only
-// the schemas for its tag name.
-const byName = <T extends Schema>(
-  schemas: readonly T[],
-): ReadonlyMap<string, readonly T[]> => {
-  const map = new Map<string, T[]>();
-  for (const schema of schemas) {
-    const named = map.get(schema.name);
-    if (named === undefined) map.set(schema.name, [schema]);
-    else named.push(schema);
-  }
-  return map;
-};
-const NO_SCHEMAS: readonly never[] = [];
-
 const distractingElements: ReadonlySet<string> = new Set(
   a11yDistractingElements,
 );
-const implicitSemantics: ReadonlyMap<string, string> = toMap(
-  a11yImplicitSemantics,
-);
+const elements: ReadonlyMap<string, ElementSemantics> = toMap(a11yElements);
+const toNoninteractiveRoleExceptions: ReadonlyMap<string, readonly string[]> =
+  toMap(a11yInteractiveElementToNoninteractiveRoleExceptions);
 const interactiveHandlers: ReadonlySet<string> = new Set(
   a11yInteractiveHandlers,
 );
@@ -158,55 +138,35 @@ const recommendedInteractiveHandlers: ReadonlySet<string> = new Set(
 const requiredAttributes: ReadonlyMap<string, readonly string[]> = toMap(
   a11yRequiredAttributes,
 );
-const requiredContent: ReadonlySet<string> = new Set(a11yRequiredContent);
-const abstractRoles: ReadonlySet<string> = new Set(abstractRolesData);
 const addressTypeTokens: readonly string[] = addressTypeTokensData;
-// The aria lists stay arrays for `fuzzymatch`, which keeps their order.
-const ariaAttributes: readonly string[] = ariaAttributesData;
-const ariaAttributeSet: ReadonlySet<string> = new Set(ariaAttributesData);
 const ariaProperties: ReadonlyMap<
   string,
   { readonly type: string; readonly values?: readonly string[] }
 > = toMap(ariaPropertiesData);
-const ariaRoles: readonly string[] = ariaRolesData;
-const ariaRoleSet: ReadonlySet<string> = new Set(ariaRolesData);
+// `fuzzymatch` keeps the order of svelte's tables.
+const ariaAttributes: readonly string[] = [...ariaProperties.keys()].map(
+  (name) => name.slice("aria-".length),
+);
 const autofillContactFieldNameTokens: readonly string[] =
   autofillContactFieldNameTokensData;
 const autofillFieldNameTokens: readonly string[] = autofillFieldNameTokensData;
-const comboboxIfList: readonly string[] = comboboxIfListData;
 const contactTypeTokens: readonly string[] = contactTypeTokensData;
+const globalAriaProperties: ReadonlySet<string> = new Set(
+  globalAriaPropertiesData,
+);
 const inputTypeToImplicitRole: ReadonlyMap<string, string> = toMap(
   inputTypeToImplicitRoleData,
 );
-const interactiveElementAxObjectSchemas = byName<Schema>(
-  interactiveElementAxObjectSchemasData,
+const inputTypeToNativeRoles: ReadonlyMap<string, readonly string[]> = toMap(
+  inputTypeToNativeRolesData,
 );
-const interactiveElementRoleSchemas = byName<Schema>(
-  interactiveElementRoleSchemasData,
-);
-const interactiveRoles: ReadonlySet<string> = new Set(interactiveRolesData);
 const invisibleElements: ReadonlySet<string> = new Set(invisibleElementsData);
 const menuitemTypeToImplicitRole: ReadonlyMap<string, string> = toMap(
   menuitemTypeToImplicitRoleData,
 );
-const nonInteractiveElementAxObjectSchemas = byName<Schema>(
-  nonInteractiveElementAxObjectSchemasData,
-);
-const nonInteractiveElementRoleSchemas = byName<Schema>(
-  nonInteractiveElementRoleSchemasData,
-);
-const nonInteractiveRoles: ReadonlySet<string> = new Set(
-  nonInteractiveRolesData,
-);
 const presentationRoles: ReadonlySet<string> = new Set(presentationRolesData);
-const roleProps: ReadonlyMap<
-  string,
-  { readonly props: readonly string[]; readonly required: readonly string[] }
-> = toMap(rolePropsData);
-const semanticRoleElements = byName<
-  Schema & { readonly roles: readonly string[] }
->(semanticRoleElementsData);
-const { Interactive, NonInteractive, Static } = ElementInteractivity;
+const roles: ReadonlyMap<string, Role> = toMap(rolesData);
+const roleNames: readonly string[] = [...roles.keys()];
 
 const HEADING_TAGS = /^h[1-6]$/;
 const JS_PREFIX = /^\W*javascript:/i;
@@ -278,7 +238,6 @@ function checkElement(
 ): void {
   const attributeMap = new Map<string, AST.Attribute>();
   const handlers = new Set<string>();
-  const attributes: AST.Attribute[] = [];
   const isDynamicElement = node.type === "SvelteElement";
   let hasSpread = false;
   let hasContenteditableAttr = false;
@@ -288,9 +247,8 @@ function checkElement(
     switch (attribute.type) {
       case "Attribute":
         if (isEventAttribute(attribute)) {
-          handlers.add(attribute.name.slice(2));
+          handlers.add(eventName(attribute.name));
         } else {
-          attributes.push(attribute);
           attributeMap.set(attribute.name, attribute);
           if (attribute.name === "contenteditable")
             hasContenteditableAttr = true;
@@ -309,10 +267,17 @@ function checkElement(
     }
   }
 
-  const interactivity = elementInteractivity(node.name, attributeMap);
-  const isInteractive = interactivity === Interactive;
-  const isNonInteractive = interactivity === NonInteractive;
-  const isStatic = interactivity === Static;
+  const semantics = elements.get(node.name);
+  const kind = semantics?.kind ?? kindOf(semantics?.role);
+  const isInteractive =
+    kind === "interactive" ||
+    ((node.name === "a" || node.name === "area") && attributeMap.has("href"));
+  const isNonInteractive =
+    kind === "non-interactive" ||
+    (node.name === "section" &&
+      (attributeMap.has("aria-label") || attributeMap.has("aria-labelledby")));
+  const isStatic = !isInteractive && !isNonInteractive;
+  let role: AST.Attribute | undefined;
 
   for (const attribute of node.attributes) {
     if (attribute.type !== "Attribute") continue;
@@ -325,8 +290,9 @@ function checkElement(
           a11y_aria_attributes(node.name),
         );
       }
-      const type = name.slice(5);
-      if (!ariaAttributeSet.has(type)) {
+      const schema = ariaProperties.get(name);
+      if (schema === undefined) {
+        const type = name.slice("aria-".length);
         const match = fuzzymatch(type, ariaAttributes);
         warn(
           attribute,
@@ -337,10 +303,10 @@ function checkElement(
       if (name === "aria-hidden" && HEADING_TAGS.test(node.name)) {
         warn(attribute, "a11y_hidden", a11y_hidden(node.name));
       }
-      const value = staticValue(attribute);
-      const schema = ariaProperties.get(name);
-      if (schema !== undefined)
+      if (schema !== undefined) {
+        const value = staticValue(attribute);
         validateAriaAttributeValue(attribute, name, schema, value, warn);
+      }
       if (
         name === "aria-activedescendant" &&
         !isDynamicElement &&
@@ -358,6 +324,7 @@ function checkElement(
 
     switch (name) {
       case "role": {
+        role = attribute;
         if (invisibleElements.has(node.name)) {
           warn(
             attribute,
@@ -368,14 +335,15 @@ function checkElement(
         const value = staticValue(attribute);
         if (typeof value !== "string") break;
         for (const currentRole of roleTokens(value)) {
-          if (currentRole && isAbstractRole(currentRole)) {
+          const definition = roles.get(currentRole);
+          if (definition?.kind === "abstract") {
             warn(
               attribute,
               "a11y_no_abstract_role",
               a11y_no_abstract_role(currentRole),
             );
-          } else if (currentRole && !ariaRoleSet.has(currentRole)) {
-            const match = fuzzymatch(currentRole, ariaRoles);
+          } else if (currentRole && !definition) {
+            const match = fuzzymatch(currentRole, roleNames);
             warn(
               attribute,
               "a11y_unknown_role",
@@ -410,38 +378,31 @@ function checkElement(
               a11y_no_redundant_roles(currentRole),
             );
           }
+          const required = definition?.required_props;
           if (
+            required &&
             !isDynamicElement &&
-            !isSemanticRoleElement(currentRole, node.name, attributeMap)
+            !hasSpread &&
+            !isSemanticRoleElement(currentRole, node.name, attributeMap) &&
+            required.some((prop) => !attributeMap.has(prop))
           ) {
-            const role = roleProps.get(currentRole);
-            if (role) {
-              const missing =
-                !hasSpread &&
-                role.required.some(
-                  (prop) => !attributes.find((a) => a.name === prop),
-                );
-              if (missing) {
-                warn(
-                  attribute,
-                  "a11y_role_has_required_aria_props",
-                  a11y_role_has_required_aria_props(
-                    currentRole,
-                    list(
-                      role.required.map((v) => `"${v}"`),
-                      "and",
-                    ),
-                  ),
-                );
-              }
-            }
+            warn(
+              attribute,
+              "a11y_role_has_required_aria_props",
+              a11y_role_has_required_aria_props(
+                currentRole,
+                list(
+                  required.map((v) => `"${v}"`),
+                  "and",
+                ),
+              ),
+            );
           }
           if (
             !hasSpread &&
             !hasDisabledAttribute(attributeMap) &&
             !isHiddenFromScreenReader(node.name, attributeMap) &&
-            !isPresentationRole(currentRole) &&
-            isInteractiveRole(currentRole) &&
+            definition?.kind === "interactive" &&
             isStatic &&
             !attributeMap.get("tabindex") &&
             [...handlers].some((handler) => interactiveHandlers.has(handler))
@@ -455,8 +416,10 @@ function checkElement(
           if (
             !hasSpread &&
             isInteractive &&
-            (isNonInteractiveRole(currentRole) ||
-              isPresentationRole(currentRole))
+            definition?.kind === "non-interactive" &&
+            !toNoninteractiveRoleExceptions
+              .get(node.name)
+              ?.includes(currentRole)
           ) {
             warn(
               node,
@@ -470,7 +433,7 @@ function checkElement(
           if (
             !hasSpread &&
             isNonInteractive &&
-            isInteractiveRole(currentRole) &&
+            definition?.kind === "interactive" &&
             !toInteractiveRoleExceptions.get(node.name)?.includes(currentRole)
           ) {
             warn(
@@ -508,8 +471,8 @@ function checkElement(
     }
   }
 
-  const role = attributeMap.get("role");
   const roleStaticValue = effectiveRole(staticTextValue(role));
+  const roleKind = kindOf(roleStaticValue);
 
   if (handlers.has("click")) {
     const isNonPresentationRole =
@@ -534,15 +497,11 @@ function checkElement(
     }
   }
 
-  const roleValue = role
-    ? roleStaticValue
-    : implicitRole(node.name, attributeMap);
+  // A spread could supply a role, so svelte infers none.
+  const roleValue =
+    role || hasSpread ? roleStaticValue : implicitRole(node.name, attributeMap);
 
-  if (
-    !isDynamicElement &&
-    !isInteractive &&
-    !isInteractiveRole(roleStaticValue)
-  ) {
+  if (!isDynamicElement && !isInteractive && roleKind !== "interactive") {
     const tabIndex = attributeMap.get("tabindex");
     const tabIndexValue = staticTextValue(tabIndex);
     if (tabIndex && (tabIndexValue === null || Number(tabIndexValue) >= 0)) {
@@ -554,13 +513,14 @@ function checkElement(
     }
   }
 
-  const props = roleValue ? roleProps.get(roleValue)?.props : undefined;
-  if (roleValue && props) {
-    const isImplicit = role === undefined;
-    for (const attr of attributes) {
-      // An aria-* attribute the role doesn't support.
-      if (!ariaProperties.has(attr.name) || props.includes(attr.name)) continue;
-      if (isImplicit) {
+  const definition = roleValue ? roles.get(roleValue) : undefined;
+  if (roleValue && definition) {
+    for (const attr of attributeMap.values()) {
+      const name = attr.name.toLowerCase();
+      if (!ariaProperties.has(name) || supportsProperty(definition, name)) {
+        continue;
+      }
+      if (role === undefined) {
         warn(
           attr,
           "a11y_role_supports_aria_props_implicit",
@@ -585,7 +545,7 @@ function checkElement(
     !hasContenteditableAttr &&
     !isHiddenFromScreenReader(node.name, attributeMap) &&
     !isPresentationRole(roleStaticValue) &&
-    ((!isInteractive && isNonInteractiveRole(roleStaticValue)) ||
+    ((!isInteractive && roleKind === "non-interactive") ||
       (isNonInteractive && !role)) &&
     [...handlers].some((handler) => recommendedInteractiveHandlers.has(handler))
   ) {
@@ -600,12 +560,8 @@ function checkElement(
     !hasSpread &&
     (!role || roleStaticValue !== null) &&
     !isHiddenFromScreenReader(node.name, attributeMap) &&
-    !isPresentationRole(roleStaticValue) &&
-    !isInteractive &&
-    !isInteractiveRole(roleStaticValue) &&
-    !isNonInteractive &&
-    !isNonInteractiveRole(roleStaticValue) &&
-    !isAbstractRole(roleStaticValue)
+    isStatic &&
+    roleKind === undefined
   ) {
     const interactive = [...handlers].filter((handler) =>
       interactiveHandlers.has(handler),
@@ -678,10 +634,11 @@ function checkElement(
           );
         }
       } else if (!hasSpread) {
-        const id = staticValue(attributeMap.get("id"));
-        const name = staticValue(attributeMap.get("name"));
+        // A dynamic one counts, since it may have a value.
+        const has = (name: string) =>
+          attributeMap.has(name) && staticValue(attributeMap.get(name)) !== "";
         const ariaDisabled = staticValue(attributeMap.get("aria-disabled"));
-        if (!id && !name && ariaDisabled !== "true")
+        if (!has("id") && !has("name") && ariaDisabled !== "true")
           warnMissingAttribute(node, ["href"], warn);
       }
       break;
@@ -805,7 +762,7 @@ function checkElement(
     !hasSpread &&
     !isLabelled &&
     !hasContenteditableBinding &&
-    requiredContent.has(node.name) &&
+    HEADING_TAGS.test(node.name) &&
     !hasContent(node)
   ) {
     warn(node, "a11y_missing_content", a11y_missing_content(node.name));
@@ -830,12 +787,26 @@ function list(strings: readonly string[], conjunction = "or"): string {
 
 const isPresentationRole = (role: string | null | undefined) =>
   role != null && presentationRoles.has(role);
-const isNonInteractiveRole = (role: string | null | undefined) =>
-  role != null && nonInteractiveRoles.has(role);
-const isInteractiveRole = (role: string | null | undefined) =>
-  role != null && interactiveRoles.has(role);
-const isAbstractRole = (role: string | null | undefined) =>
-  role != null && abstractRoles.has(role);
+const kindOf = (role: string | null | undefined) =>
+  role == null ? undefined : roles.get(role)?.kind;
+
+function supportsProperty(role: Role, name: string): boolean {
+  if (role.prohibited_props?.includes(name)) return false;
+  return (
+    (role.global !== false && globalAriaProperties.has(name)) ||
+    role.props.includes(name)
+  );
+}
+
+// compat: svelte checks `onclickcapture` as a `click` handler.
+function eventName(attribute: string): string {
+  const name = attribute.slice("on".length);
+  const captures =
+    name.endsWith("capture") &&
+    name !== "gotpointercapture" &&
+    name !== "lostpointercapture";
+  return captures ? name.slice(0, -"capture".length) : name;
+}
 
 function isHiddenFromScreenReader(
   tagName: string,
@@ -858,57 +829,20 @@ function hasDisabledAttribute(
   return ariaDisabled != null && staticValue(ariaDisabled) === "true";
 }
 
-function elementInteractivity(
-  tagName: string,
-  attributeMap: Map<string, AST.Attribute>,
-): Interactivity {
-  if (
-    (interactiveElementRoleSchemas.get(tagName) ?? NO_SCHEMAS).some((schema) =>
-      matchSchema(schema, tagName, attributeMap),
-    )
-  )
-    return Interactive;
-  if (
-    tagName !== "header" &&
-    (nonInteractiveElementRoleSchemas.get(tagName) ?? NO_SCHEMAS).some(
-      (schema) => matchSchema(schema, tagName, attributeMap),
-    )
-  ) {
-    return NonInteractive;
-  }
-  if (
-    (interactiveElementAxObjectSchemas.get(tagName) ?? NO_SCHEMAS).some(
-      (schema) => matchSchema(schema, tagName, attributeMap),
-    )
-  ) {
-    return Interactive;
-  }
-  if (
-    (nonInteractiveElementAxObjectSchemas.get(tagName) ?? NO_SCHEMAS).some(
-      (schema) => matchSchema(schema, tagName, attributeMap),
-    )
-  ) {
-    return NonInteractive;
-  }
-  return Static;
-}
-
 function isSemanticRoleElement(
   role: string,
   tagName: string,
   attributeMap: Map<string, AST.Attribute>,
 ): boolean {
-  return (semanticRoleElements.get(tagName) ?? NO_SCHEMAS).some(
-    (schema) =>
-      schema.name === tagName &&
-      (!schema.attributes ||
-        schema.attributes.every(
-          (attr) =>
-            attributeMap.has(attr.name) &&
-            staticValue(attributeMap.get(attr.name)) === attr.value,
-        )) &&
-      schema.roles.includes(role),
-  );
+  if (tagName === "input") {
+    const type = staticValue(attributeMap.get("type"));
+    return (
+      typeof type === "string" &&
+      (inputTypeToNativeRoles.get(type)?.includes(role) ?? false)
+    );
+  }
+  if (tagName === "select") return role === "combobox";
+  return role === elements.get(tagName)?.role;
 }
 
 function isValidAutocomplete(autocomplete: string | true | null): boolean {
@@ -942,11 +876,16 @@ function implicitRole(
   if (name === "input") {
     const type = staticTextValue(attributeMap.get("type"));
     if (!type) return undefined;
-    if (attributeMap.has("list") && comboboxIfList.includes(type))
+    const role = inputTypeToImplicitRole.get(type);
+    // A text field with a `list` is a combobox.
+    if (
+      (role === "textbox" || role === "searchbox") &&
+      attributeMap.has("list")
+    )
       return "combobox";
-    return inputTypeToImplicitRole.get(type);
+    return role;
   }
-  return implicitSemantics.get(name);
+  return elements.get(name)?.role;
 }
 
 /**
@@ -967,7 +906,7 @@ function effectiveRole(value: string | null): string | null {
   if (value === null) return null;
   return (
     roleTokens(value).find(
-      (role) => ariaRoleSet.has(role) && !isAbstractRole(role),
+      (role) => roles.has(role) && kindOf(role) !== "abstract",
     ) ?? value
   );
 }
@@ -1031,23 +970,6 @@ function hasInputChild(label: Element): boolean {
   };
   forEachChild(label, (child) => visit(child), markupVisitorKeys);
   return found;
-}
-
-function matchSchema(
-  schema: Schema,
-  tagName: string,
-  attributeMap: Map<string, AST.Attribute>,
-): boolean {
-  if (schema.name !== tagName) return false;
-  if (!schema.attributes) return true;
-  return schema.attributes.every((schemaAttribute) => {
-    const attribute = attributeMap.get(schemaAttribute.name);
-    if (!attribute) return false;
-    return !(
-      schemaAttribute.value &&
-      schemaAttribute.value !== staticTextValue(attribute)
-    );
-  });
 }
 
 function isParent(
