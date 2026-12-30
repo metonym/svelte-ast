@@ -3,6 +3,7 @@ import {
   attribute_duplicate,
   attribute_empty_shorthand,
   block_invalid_placement,
+  directive_invalid_shorthand,
   directive_invalid_value,
   directive_missing_name,
   element_invalid_closing_tag,
@@ -33,8 +34,13 @@ import {
 } from "./markup";
 import { ParseError } from "./parse-error";
 import { recordParseWarning } from "./parse-warnings";
+import { RESERVED_WORDS } from "./reserved-words";
 import { readScript } from "./script";
-import type { StackNode, TemplateParserState } from "./state";
+import {
+  scanIdentifier,
+  type StackNode,
+  type TemplateParserState,
+} from "./state";
 import { readStyle } from "./style";
 import type { Expression, SourceLocation } from "./types/estree";
 import type { AST } from "./types/svelte-ast";
@@ -629,6 +635,14 @@ function firstChunk(
   return Array.isArray(value) ? value[0] : value;
 }
 
+// A reference can be named `eval` or `arguments`, which a binding can't.
+function isReferenceName(name: string): boolean {
+  return (
+    scanIdentifier(name, 0) === name.length &&
+    (!RESERVED_WORDS.has(name) || name === "eval" || name === "arguments")
+  );
+}
+
 function directive(
   state: TemplateParserState,
   type: AST.Directive["type"],
@@ -641,6 +655,17 @@ function directive(
   const [name = "", ...modifiers] = tag.name.slice(colon + 1).split("|");
   if (name === "") {
     directive_missing_name({ start, end: start + colon + 1 }, tag.name);
+  }
+  if (
+    value === true &&
+    (type === "ClassDirective" || type === "StyleDirective") &&
+    !isReferenceName(name)
+  ) {
+    const nameStart = start + colon + 1;
+    directive_invalid_shorthand({
+      start: nameStart,
+      end: nameStart + name.length,
+    });
   }
 
   const node: DirectiveFields = { start, end, type, name };

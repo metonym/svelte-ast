@@ -1,5 +1,6 @@
 import { parseStatementAt } from "./acorn-bridge";
 import { closeBlock, nextBlockClause, openBlock } from "./blocks";
+import { lastCommentEnd } from "./comments";
 import { declaration_tag_invalid_type } from "./errors";
 import { readExpression } from "./expression";
 import { readSpecialTag } from "./special-tags";
@@ -57,7 +58,7 @@ function readDeclarationTag(
     declaration_tag_invalid_type(statement);
   }
 
-  state.index = statement.end;
+  state.index = Math.max(statement.end, lastCommentEnd());
   state.eatClosingBrace();
   state.append({
     type: "DeclarationTag",

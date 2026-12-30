@@ -1,4 +1,4 @@
-// Generated from svelte 5.63.0's errors.js. Do not edit.
+// Generated from svelte 5.64.0's errors.js. Do not edit.
 import { type NodeLike, ParseError } from "./parse-error";
 
 /**
@@ -40,6 +40,11 @@ export type ParseErrorCode =
   | "debug_tag_invalid_arguments"
   /** Declaration tags must be `let` or `const` declarations. */
   | "declaration_tag_invalid_type"
+  /**
+   * Directive shorthand requires a JavaScript identifier. Use an
+   * explicit value instead.
+   */
+  | "directive_invalid_shorthand"
   /**
    * Directive value must be a JavaScript expression enclosed in
    * curly braces.
@@ -251,6 +256,14 @@ export function declaration_tag_invalid_type(node: NodeLike): never {
     node,
     "declaration_tag_invalid_type",
     "Declaration tags must be `let` or `const` declarations",
+  );
+}
+
+export function directive_invalid_shorthand(node: NodeLike): never {
+  throw new ParseError(
+    node,
+    "directive_invalid_shorthand",
+    "Directive shorthand requires a JavaScript identifier. Use an explicit value instead",
   );
 }
 
