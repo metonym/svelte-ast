@@ -44,6 +44,7 @@ export function staticReader(
     if (analyzed === undefined) {
       analyzed = new ScopeFacts(scopes());
       if (runes) analyzed.exportedNames(ast);
+      analyzed.countLoops();
     }
     return analyzed;
   }

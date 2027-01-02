@@ -1,4 +1,4 @@
-// Generated from svelte 5.64.0's errors.js. Do not edit.
+// Generated from svelte 5.65.0's errors.js. Do not edit.
 import { type NodeLike, ParseError } from "./parse-error";
 
 /**

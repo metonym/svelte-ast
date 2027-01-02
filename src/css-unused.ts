@@ -738,7 +738,9 @@ class UnusedSelectors {
         return (
           matched ||
           (direction === BACKWARD &&
-            (!adjacent || parents.length === 0) &&
+            (!adjacent ||
+              parents.length === 0 ||
+              this.hasUnknownParent(node)) &&
             this.everyIsGlobal(relatives, from, to, rule))
         );
       }
@@ -1127,6 +1129,32 @@ class UnusedSelectors {
     return descendants;
   }
 
+  /**
+   * svelte's `has_unknown_ancestor`: whether a component is between the
+   * node and its nearest element, so what it renders may be the parent.
+   */
+  private hasUnknownParent(
+    node: Node,
+    seen = new Set<AST.SnippetBlock>(),
+  ): boolean {
+    const parent = this.pathOf(node).findLast(
+      ({ type }) =>
+        type === "RegularElement" ||
+        type === "SvelteElement" ||
+        type === "SnippetBlock" ||
+        isComponentLike(type),
+    );
+    if (parent === undefined) return false;
+    if (parent.type !== "SnippetBlock") return isComponentLike(parent.type);
+    if (seen.has(parent)) return false;
+    seen.add(parent);
+    for (const site of this.sitesOf.get(parent) ?? []) {
+      if (isComponentLike(site.type) || this.hasUnknownParent(site, seen))
+        return true;
+    }
+    return false;
+  }
+
   private elementParent(node: Node): Node | null {
     const path = this.pathOf(node);
     let i = path.length;
@@ -1460,6 +1488,14 @@ function addToMap(
   }
 }
 
+const isComponentLike = (type: string) =>
+  type === "Component" || type === "SvelteComponent" || type === "SvelteSelf";
+
+const UPPERCASE = /[A-Z]/g;
+// CSS folds only ASCII, where `toLowerCase` also folds `É`.
+const asciiLower = (value: string) =>
+  value.replace(UPPERCASE, (char) => char.toLowerCase());
+
 function testAttribute(
   operator: string | null,
   expected: string,
@@ -1469,8 +1505,8 @@ function testAttribute(
   let want = expected;
   let value = actual;
   if (caseInsensitive) {
-    want = want.toLowerCase();
-    value = value.toLowerCase();
+    want = asciiLower(want);
+    value = asciiLower(value);
   }
   switch (operator) {
     case "=":
@@ -1507,15 +1543,18 @@ function attributeMatches(
       return true;
     if (attribute.type === "ClassDirective" && nameLower === "class") {
       if (operator === "~=") {
-        if (attribute.name === expected) return true;
+        const matches = caseInsensitive
+          ? asciiLower(attribute.name) === asciiLower(expected ?? "")
+          : attribute.name === expected;
+        if (matches) return true;
       } else {
         return true;
       }
     }
     if (attribute.type !== "Attribute") continue;
     if (attribute.name.toLowerCase() !== nameLower) continue;
-    if (attribute.value === true) return operator === null;
     if (expected === null) return true;
+    if (attribute.value === true) continue;
 
     const { value } = attribute;
     if (
@@ -1523,16 +1562,10 @@ function attributeMatches(
       value.length === 1 &&
       value[0]?.type === "Text"
     ) {
-      const matches = testAttribute(
-        operator,
-        expected,
-        caseInsensitive,
-        value[0].data,
-      );
-      // a class or style directive may still match
-      if (!matches && (nameLower === "class" || nameLower === "style"))
-        continue;
-      return matches;
+      if (testAttribute(operator, expected, caseInsensitive, value[0].data))
+        return true;
+      // a later spread or directive may still match
+      continue;
     }
 
     const chunks = Array.isArray(value) ? value : [value];

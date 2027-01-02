@@ -259,6 +259,7 @@ export function jsWarnings(
   if (facts === null) return;
   if (runes) {
     facts.exportedNames(ast);
+    facts.countLoops();
     nonReactiveUpdates(ast, facts, warn);
   } else {
     unusedExports(ast, facts, warn);
@@ -553,6 +554,15 @@ class Walker {
           }
         }
         break;
+      case "ForInStatement":
+      case "ForOfStatement":
+        if (this.facts !== null && node.left.type !== "VariableDeclaration") {
+          for (const id of extractIdentifiers(node.left)) {
+            const binding = this.facts.referenced(id);
+            if (binding !== null) this.facts.looped.add(binding);
+          }
+        }
+        break;
       case "FunctionDeclaration":
       case "FunctionExpression":
       case "ArrowFunctionExpression": {
@@ -813,37 +823,8 @@ class Walker {
     // Its reference, if it's one: the scopes see past TypeScript's wrappers.
     const binding = facts.referenced(node);
     if (binding === null || binding.node === node) return;
-    if (this.runes) {
-      const kind = facts.kinds.get(binding);
-      const depth =
-        facts.depths.get(binding) ?? this.blockDepths.get(binding.declaration);
-      // A `{let}` or `{const}` tag runs once, so its reads that aren't
-      // in a closure take the first value of what's around it.
-      const tagRead =
-        this.declarationTagDepth !== -1 &&
-        this.functionDepth === this.declarationTagDepth &&
-        depth !== undefined &&
-        depth <= this.declarationTagDepth;
-      if (
-        depth === undefined ||
-        (depth !== this.functionDepth && !tagRead) ||
-        (kind === undefined
-          ? !tagRead || !changesInPlace(binding)
-          : kind === "bindable_prop" ||
-            (kind === "state" && !facts.stateIsStatic(binding))) ||
-        (parent?.type === "AssignmentExpression" &&
-          this.unwrap(parent.left) === node) ||
-        parent?.type === "UpdateExpression"
-      ) {
-        return;
-      }
-      this.warn(
-        ignores,
-        node,
-        "state_referenced_locally",
-        `This reference only captures the initial value of \`${node.name}\`. Did you mean to reference it inside a ${this.capture()} instead?`,
-      );
-    } else if (
+    if (
+      !this.runes &&
       this.reactive &&
       binding.scope === facts.scopes.module &&
       facts.reassigned(binding)
@@ -855,6 +836,44 @@ class Walker {
         "Reassignments of module-level declarations will not cause reactive statements to update",
       );
     }
+    const kind = facts.kinds.get(binding);
+    const depth =
+      facts.depths.get(binding) ?? this.blockDepths.get(binding.declaration);
+    // A `{let}` or `{const}` tag runs once, so its reads that aren't
+    // in a closure take the first value of what's around it, in legacy
+    // mode too.
+    const tagRead =
+      this.declarationTagDepth !== -1 &&
+      this.functionDepth === this.declarationTagDepth &&
+      depth !== undefined &&
+      depth <= this.declarationTagDepth;
+    if (
+      depth === undefined ||
+      (depth !== this.functionDepth && !tagRead) ||
+      (kind === undefined
+        ? !tagRead || !changesInPlace(binding)
+        : kind === "state" && !facts.stateIsStatic(binding)) ||
+      parent?.type === "UpdateExpression" ||
+      this.isAssigned(node)
+    ) {
+      return;
+    }
+    this.warn(
+      ignores,
+      node,
+      "state_referenced_locally",
+      `This reference only captures the initial value of \`${node.name}\`. Did you mean to reference it inside a ${this.capture()} instead?`,
+    );
+  }
+
+  /** Whether the visited identifier is an assignment's target. */
+  private isAssigned(node: Identifier): boolean {
+    return this.path.some(
+      (ancestor, i) =>
+        ancestor.type === "AssignmentExpression" &&
+        this.unwrap(ancestor.left) === this.path[i + 1] &&
+        extractIdentifiers(ancestor.left).includes(node),
+    );
   }
 
   /**
@@ -892,9 +911,10 @@ class Walker {
         facts.depths.set(binding, this.depth);
       }
     }
-    if (rune === "$props") {
-      this.props(facts, node.id, ignores);
-      // svelte reads a prop's fallback as in a function.
+    if (rune === "$props") this.props(facts, node.id, ignores);
+    if (rune === "$props" || kind === "derived") {
+      // svelte reads a prop's fallback, and a `$derived` pattern's
+      // defaults and keys, as in a function.
       this.functionDepth++;
       this.child(node.id, node, ignores);
       this.functionDepth--;

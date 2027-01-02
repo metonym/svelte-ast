@@ -17,6 +17,7 @@ import {
 import { skipTypeWrappers } from "./skip-type-wrappers";
 import type {
   Expression,
+  ForInStatement,
   ForOfStatement,
   Identifier,
   MaybeNamedClassDeclaration,
@@ -81,7 +82,9 @@ export function mayHaveScopeWarnings(
   if (!runes) {
     if (RUNE_STORE.test(source)) return true;
     return (
-      (ast.instance !== null && LEGACY_PROP.test(source)) || LABEL.test(source)
+      (ast.instance !== null && LEGACY_PROP.test(source)) ||
+      LABEL.test(source) ||
+      (TAG_READABLE.test(source) && DECLARATION_TAG.test(source))
     );
   }
   if (customElementProps && source.includes("$props")) return true;
@@ -159,6 +162,8 @@ function isWordChar(text: string, at: number): boolean {
 
 // A destructuring assignment.
 const DESTRUCTURE = /[\]}]\s*=(?![=>])/;
+// Passes on a `/` too, since a comment may come before the loop's `(`.
+const LOOP = /\bfor\s*(?:await\b\s*)?(?:\(|\/[*/])/;
 
 /**
  * The scope-free checks behind {@link mayHaveScopeWarnings} in runes mode,
@@ -242,7 +247,7 @@ class Gate {
     if (this.markupWritten === undefined) {
       // `null`: the markup may write any name.
       const markup = this.markup();
-      if (DESTRUCTURE.test(markup)) {
+      if (DESTRUCTURE.test(markup) || LOOP.test(markup)) {
         this.markupWritten = null;
       } else {
         this.markupWritten = markupWrites(markup);
@@ -396,6 +401,14 @@ function scanScript(program: Node, scan: Scan): void {
             return;
           case "AssignmentExpression":
             if (node.left.type !== "MemberExpression") {
+              for (const id of extractIdentifiers(node.left)) {
+                scan.writes.add(id.name);
+              }
+            }
+            return;
+          case "ForInStatement":
+          case "ForOfStatement":
+            if (node.left.type !== "VariableDeclaration") {
               for (const id of extractIdentifiers(node.left)) {
                 scan.writes.add(id.name);
               }
@@ -639,7 +652,8 @@ export function needsScriptWalk(
 export function needsMarkupWalk(source: string, runes: boolean): boolean {
   return (
     mayCreateComponent(source) ||
-    (runes ? DECLARATION_TAG.test(source) : LABEL.test(source))
+    DECLARATION_TAG.test(source) ||
+    (!runes && LABEL.test(source))
   );
 }
 
@@ -675,6 +689,24 @@ export function internalScopes(ast: AST.Root): ScopesInternal {
   );
 }
 
+function loopAssigning(
+  reference: Reference,
+): ForOfStatement | ForInStatement | null {
+  let scope: Scope | null = reference.scope;
+  while (scope !== null) {
+    const { node } = scope;
+    if (
+      (node?.type === "ForOfStatement" || node?.type === "ForInStatement") &&
+      node.left.type !== "VariableDeclaration" &&
+      extractIdentifiers(node.left).some((id) => id === reference.node)
+    ) {
+      return node;
+    }
+    scope = scope.parent;
+  }
+  return null;
+}
+
 /**
  * What svelte's analyzer learns of the bindings as it walks, which its
  * warnings read at the time.
@@ -687,6 +719,9 @@ export class ScopeFacts {
   readonly depths: Map<Binding, number> = new Map<Binding, number>();
   /** The bindings `export { x }` in runes mode's instance marks reassigned. */
   readonly exported: Set<Binding> = new Set<Binding>();
+  /** The bindings the `for` loops the walk has reached assign. */
+  readonly looped: Set<Binding> = new Set<Binding>();
+  private loopsCount = false;
   private lastDeclared: Map<Binding, Identifier> | null = null;
   /** The first values svelte gives `$props()`'s bindings: the fallbacks. */
   readonly initials: Map<Binding, AST.SvelteNode | null> = new Map<
@@ -706,32 +741,33 @@ export class ScopeFacts {
 
   /**
    * svelte's `binding.reassigned`: an assignment, `++`, `--` or `bind:`
-   * targets it, or `export { x }` in runes mode's instance names it. Not
-   * `for (x of y)`, but `for await` outside a function counts. A pattern in
-   * `for ([x] of y)` counts, which svelte's doesn't.
+   * targets it, or `export { x }` in runes mode's instance names it.
+   * `for (x of y)` counts once the walk reaches it, but `for await`
+   * outside a function always does.
    */
   reassigned(binding: Binding): boolean {
-    if (this.exported.has(binding)) return true;
+    if (this.exported.has(binding) || this.looped.has(binding)) return true;
     let reassigned = this.updated.get(binding);
     if (reassigned === undefined) {
-      reassigned = binding.references.some(
-        (reference) =>
-          reference.writes &&
-          !reference.store &&
-          !(
-            ((reference.parent.type === "ForOfStatement" &&
-              !this.awaits(reference.parent)) ||
-              reference.parent.type === "ForInStatement") &&
-            reference.parent.left === reference.node
-          ),
-      );
+      reassigned = binding.references.some((reference) => {
+        if (!reference.writes || reference.store) return false;
+        if (this.loopsCount) return true;
+        const loop = loopAssigning(reference);
+        return loop === null || this.awaits(loop);
+      });
       this.updated.set(binding, reassigned);
     }
     return reassigned;
   }
 
-  private awaits(loop: ForOfStatement): boolean {
-    if (!loop.await) return false;
+  /** After the walk, which has reached every `for` loop. */
+  countLoops(): void {
+    this.loopsCount = true;
+    this.updated.clear();
+  }
+
+  private awaits(loop: ForOfStatement | ForInStatement): boolean {
+    if (loop.type === "ForInStatement" || !loop.await) return false;
     const { instance } = this.scopes;
     let scope: Scope | null = this.scopes.scopeOf(loop);
     while (scope !== null && scope !== instance) {
