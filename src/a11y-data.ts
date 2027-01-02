@@ -1,4 +1,4 @@
-// Generated from svelte 5.64.0's a11y constants.js and data.js. Do
+// Generated from svelte 5.65.0's a11y constants.js and data.js. Do
 // not edit.
 
 export const a11yDistractingElements = ["blink", "marquee"] as const;

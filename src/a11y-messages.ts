@@ -1,4 +1,4 @@
-// Generated from svelte 5.64.0's warnings.js. Do not edit.
+// Generated from svelte 5.65.0's warnings.js. Do not edit.
 
 export function a11y_accesskey(): string {
   return "Avoid using accesskey\nhttps://svelte.dev/e/a11y_accesskey";
@@ -206,6 +206,10 @@ export function a11y_role_supports_aria_props_implicit(
   name: string,
 ): string {
   return `The attribute '${attribute}' is not supported by the role '${role}'. This role is implicit on the element \`<${name}>\`\nhttps://svelte.dev/e/a11y_role_supports_aria_props_implicit`;
+}
+
+export function a11y_svg_img_missing_name(): string {
+  return '`<svg role="img">` element should have a `<title>` child or an `aria-label` or `aria-labelledby` attribute\nhttps://svelte.dev/e/a11y_svg_img_missing_name';
 }
 
 export function a11y_unknown_aria_attribute(

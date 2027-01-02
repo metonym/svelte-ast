@@ -69,11 +69,13 @@ import {
   a11y_role_has_required_aria_props,
   a11y_role_supports_aria_props,
   a11y_role_supports_aria_props_implicit,
+  a11y_svg_img_missing_name,
   a11y_unknown_aria_attribute,
   a11y_unknown_role,
 } from "./a11y-messages";
 import type { ElementVisitor } from "./markup-walk";
 import type { ReadStatic } from "./static-value";
+import type { Expression } from "./types/estree";
 import type { AST } from "./types/svelte-ast";
 import { forEachChild, markupVisitorKeys } from "./walk";
 
@@ -176,6 +178,9 @@ const STARTS_WITH_VOWEL = /^[aeiou]/;
 const WHITESPACES = /\s+/;
 const WHITESPACES_STRICT = /[ \t\n\r\f]+/g;
 const UPPERCASE = /[A-Z]/g;
+const NAMING_ATTRIBUTES = ["aria-label", "aria-labelledby", "title"];
+const IMG_NAMES = new Set(["alt", "aria-label", "aria-labelledby"]);
+const SECTIONING_TAGS = new Set(["article", "aside", "nav", "section"]);
 const CONTENT_EDITABLE_BINDINGS = ["textContent", "innerHTML", "innerText"];
 
 /**
@@ -209,19 +214,57 @@ function mediaAttribute(
     ) {
       return false;
     }
-    const { value } = attribute;
-    const tag = Array.isArray(value)
-      ? value.length === 1
-        ? value[0]
-        : undefined
-      : value;
-    if (tag !== true && tag?.type === "ExpressionTag") {
-      const known = readStatic(tag.expression);
+    const expression = attributeExpression(attribute);
+    if (expression !== null) {
+      const known = readStatic(expression);
       return known === null || Boolean(known.value);
     }
     // svelte sets `muted` as a property, so `muted=""` is off.
     return attribute.name !== "muted" || staticValue(attribute) !== "";
   });
+}
+
+function attributeExpression(attribute: AST.Attribute): Expression | null {
+  const { value } = attribute;
+  const tag = Array.isArray(value)
+    ? value.length === 1
+      ? value[0]
+      : undefined
+    : value;
+  return tag !== true && tag?.type === "ExpressionTag" ? tag.expression : null;
+}
+
+// `null` if svelte can't tell, since a dynamic value may be true.
+function ariaHiddenValue(
+  attribute: AST.Attribute | undefined,
+  readStatic: ReadStatic,
+): boolean | null {
+  if (!attribute) return false;
+  const expression = attributeExpression(attribute);
+  if (expression !== null) {
+    const known = readStatic(expression);
+    return known && (known.value === true || known.value === "true");
+  }
+  const value = staticValue(attribute);
+  return value === null ? null : value === true || value === "true";
+}
+
+function isInert(
+  attribute: AST.Attribute | undefined,
+  readStatic: ReadStatic,
+): boolean {
+  if (!attribute) return false;
+  const expression = attributeExpression(attribute);
+  return expression === null
+    ? staticValue(attribute) !== null
+    : Boolean(readStatic(expression)?.value);
+}
+
+// A dynamic value counts, since it may have a name when it runs.
+function mayName(attribute: AST.Attribute | undefined): boolean {
+  if (!attribute) return false;
+  const value = staticValue(attribute);
+  return value === null || (value !== true && NOT_WHITESPACE.test(value));
 }
 
 type Warn = (
@@ -267,15 +310,17 @@ function checkElement(
     }
   }
 
+  const hasAriaLabel =
+    attributeMap.has("aria-label") || attributeMap.has("aria-labelledby");
+  const isLabelled = hasAriaLabel || attributeMap.has("title");
+
   const semantics = elements.get(node.name);
   const kind = semantics?.kind ?? kindOf(semantics?.role);
   const isInteractive =
     kind === "interactive" ||
     ((node.name === "a" || node.name === "area") && attributeMap.has("href"));
   const isNonInteractive =
-    kind === "non-interactive" ||
-    (node.name === "section" &&
-      (attributeMap.has("aria-label") || attributeMap.has("aria-labelledby")));
+    kind === "non-interactive" || (node.name === "section" && hasAriaLabel);
   const isStatic = !isInteractive && !isNonInteractive;
   let role: AST.Attribute | undefined;
 
@@ -334,6 +379,10 @@ function checkElement(
         }
         const value = staticValue(attribute);
         if (typeof value !== "string") break;
+        const implicit =
+          node.name === "img"
+            ? implicitImgRole(node, attributeMap)
+            : implicitRole(node.name, attributeMap);
         for (const currentRole of roleTokens(value)) {
           const definition = roles.get(currentRole);
           if (definition?.kind === "abstract") {
@@ -351,13 +400,26 @@ function checkElement(
             );
           }
           if (
-            currentRole === implicitRole(node.name, attributeMap) &&
+            (currentRole === implicit ||
+              (implicit === "presentation" &&
+                isPresentationRole(currentRole))) &&
             // `<ul role="list">` brings back the semantics `list-style: none` removes.
             !["ul", "ol", "li", "menu"].includes(node.name) &&
             // `<a>` and `<area>` without `href` have no role of link.
             !(
               (node.name === "a" || node.name === "area") &&
               !attributeMap.has("href")
+            ) &&
+            // An unnamed `<aside>` in sectioning content isn't complementary.
+            !(
+              node.name === "aside" &&
+              !NAMING_ATTRIBUTES.some((n) => mayName(attributeMap.get(n))) &&
+              path.some(
+                (parent) =>
+                  parent.type === "SvelteElement" ||
+                  (parent.type === "RegularElement" &&
+                    SECTIONING_TAGS.has(parent.name)),
+              )
             )
           ) {
             warn(
@@ -601,17 +663,15 @@ function checkElement(
     );
   }
 
-  const isLabelled =
-    attributeMap.has("aria-label") ||
-    attributeMap.has("aria-labelledby") ||
-    attributeMap.has("title");
-
   switch (node.name) {
     case "a":
     case "button": {
       const isHidden =
-        staticValue(attributeMap.get("aria-hidden")) === "true" ||
-        staticValue(attributeMap.get("inert")) !== null;
+        // A bare `aria-hidden` doesn't count, as svelte has it.
+        (attributeMap.get("aria-hidden")?.value !== true &&
+          ariaHiddenValue(attributeMap.get("aria-hidden"), readStatic) ===
+            true) ||
+        isInert(attributeMap.get("inert"), readStatic);
       if (!hasSpread && !isHidden && !isLabelled && !hasContent(node)) {
         warn(
           node,
@@ -721,6 +781,18 @@ function checkElement(
         warn(node, "a11y_media_has_caption", a11y_media_has_caption());
       break;
     }
+    case "svg":
+      if (
+        roleStaticValue === "img" &&
+        !hasSpread &&
+        !hasAriaLabel &&
+        ariaHiddenValue(attributeMap.get("aria-hidden"), readStatic) ===
+          false &&
+        !hasSvgTitle(node.fragment)
+      ) {
+        warn(node, "a11y_svg_img_missing_name", a11y_svg_img_missing_name());
+      }
+      break;
     case "figcaption":
       if (!isParent(path, ["figure"]))
         warn(node, "a11y_figcaption_parent", a11y_figcaption_parent());
@@ -888,6 +960,24 @@ function implicitRole(
   return elements.get(name)?.role;
 }
 
+// An `<img>` with an `alt` and no name is presentational. The last spread
+// or name decides, since a spread may name it or take its name away.
+function implicitImgRole(
+  node: Element,
+  attributeMap: Map<string, AST.Attribute>,
+): string | undefined {
+  const last = node.attributes.findLast(
+    (attribute) =>
+      attribute.type === "SpreadAttribute" ||
+      (attribute.type === "Attribute" &&
+        IMG_NAMES.has(attribute.name) &&
+        mayName(attribute)),
+  );
+  if (last?.type === "SpreadAttribute") return undefined;
+  if (!last && attributeMap.has("alt")) return "presentation";
+  return implicitRole("img", attributeMap);
+}
+
 /**
  * Role tokens are split on ASCII whitespace and compared
  * ASCII case-insensitively.
@@ -949,6 +1039,39 @@ function hasContent(element: Element): boolean {
     return true;
   }
   return false;
+}
+
+function hasSvgTitle(fragment: AST.Fragment | null | undefined): boolean {
+  return (fragment?.nodes ?? []).some((node) => {
+    // eslint-disable-next-line typescript/switch-exhaustiveness-check -- any other node may render a title
+    switch (node.type) {
+      case "RegularElement":
+        return node.name === "title" && hasContent(node);
+      case "Text":
+      case "Comment":
+      case "ExpressionTag":
+      case "ConstTag":
+      case "DeclarationTag":
+      case "DebugTag":
+      case "SnippetBlock":
+        return false;
+      case "IfBlock":
+        return hasSvgTitle(node.consequent) || hasSvgTitle(node.alternate);
+      case "EachBlock":
+        return hasSvgTitle(node.body) || hasSvgTitle(node.fallback);
+      case "AwaitBlock":
+        return (
+          hasSvgTitle(node.pending) ||
+          hasSvgTitle(node.then) ||
+          hasSvgTitle(node.catch)
+        );
+      case "KeyBlock":
+      case "SvelteBoundary":
+        return hasSvgTitle(node.fragment);
+      default:
+        return true;
+    }
+  });
 }
 
 function hasInputChild(label: Element): boolean {

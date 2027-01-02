@@ -1,4 +1,4 @@
-// Generated from svelte 5.64.0's warnings.js, constants.js and
+// Generated from svelte 5.65.0's warnings.js, constants.js and
 // extract_svelte_ignore.js. Do not edit.
 
 /**
@@ -47,6 +47,7 @@ export const SVELTE_CODES: readonly string[] = [
   "a11y_role_has_required_aria_props",
   "a11y_role_supports_aria_props",
   "a11y_role_supports_aria_props_implicit",
+  "a11y_svg_img_missing_name",
   "a11y_unknown_aria_attribute",
   "a11y_unknown_role",
   "bidirectional_control_characters",
